@@ -3,6 +3,7 @@
 use crate::{
     chat::{Chat, Who},
     host::{self, Export},
+    labels::label,
     lang::Lang,
     window::{Studio, VIEWS},
 };
@@ -61,65 +62,6 @@ impl State {
 
     pub fn warn(&mut self, s: impl Into<String>) {
         self.message = Some((s.into(), true, Instant::now()));
-    }
-}
-
-/// Names of the options in the language of the user; the shots take theirs from the catalog.
-fn label(l: Lang, key: &str) -> &str {
-    let e = |en, es, fr| l.t(en, es, fr);
-    match key {
-        "cartoon" => e("Cartoon", "Caricatura", "Dessin animé"),
-        "anime" => e("Anime", "Anime", "Anime"),
-        "stop_motion" => e("Stop motion", "Stop motion", "Stop motion"),
-        "human" => e("Human", "Humano", "Humain"),
-        "cat" => e("Cat", "Gato", "Chat"),
-        "robot" => e("Robot", "Robot", "Robot"),
-        "short" => e("Short", "Corto", "Courts"),
-        "long" => e("Long", "Largo", "Longs"),
-        "bun" => e("Bun", "Chongo", "Chignon"),
-        "spiky" => e("Spiky", "En puntas", "En pointes"),
-        "curly" => e("Curly", "Rizado", "Bouclés"),
-        "ponytail" => e("Ponytail", "Coleta", "Queue de cheval"),
-        "bald" => e("None", "Sin pelo", "Chauve"),
-        "shirt" => e("Shirt", "Camisa", "Chemise"),
-        "dress" => e("Dress", "Vestido", "Robe"),
-        "coat" => e("Coat", "Abrigo", "Manteau"),
-        "none" => e("None", "Ninguno", "Aucun"),
-        "glasses" => e("Glasses", "Lentes", "Lunettes"),
-        "hat" => e("Hat", "Sombrero", "Chapeau"),
-        "cap" => e("Cap", "Gorra", "Casquette"),
-        "bow" => e("Bow", "Moño", "Nœud"),
-        "scarf" => e("Scarf", "Bufanda", "Écharpe"),
-        "beard" => e("Beard", "Barba", "Barbe"),
-        "park" => e("Park", "Parque", "Parc"),
-        "street" => e("Street", "Calle", "Rue"),
-        "room" => e("Room", "Sala", "Salon"),
-        "stage" => e("Theater", "Teatro", "Théâtre"),
-        "day" => e("Day", "Día", "Jour"),
-        "sunset" => e("Sunset", "Atardecer", "Coucher de soleil"),
-        "night" => e("Night", "Noche", "Nuit"),
-        "neutral" => e("Neutral", "Neutral", "Neutre"),
-        "happy" => e("Happy", "Feliz", "Heureux"),
-        "sad" => e("Sad", "Triste", "Triste"),
-        "angry" => e("Angry", "Enojo", "Colère"),
-        "surprised" => e("Surprised", "Sorpresa", "Surprise"),
-        "scared" => e("Scared", "Miedo", "Peur"),
-        "idle" => e("Still", "Quieto", "Immobile"),
-        "walk" => e("Walk", "Caminar", "Marcher"),
-        "run" => e("Run", "Correr", "Courir"),
-        "wave" => e("Wave", "Saludar", "Saluer"),
-        "jump" => e("Jump", "Saltar", "Sauter"),
-        "point" => e("Point", "Señalar", "Montrer"),
-        "nod" => e("Nod", "Asentir", "Acquiescer"),
-        "shake" => e("Shake head", "Negar", "Refuser"),
-        "cheer" => e("Cheer", "Celebrar", "Fêter"),
-        "sit" => e("Sit", "Sentarse", "S'asseoir"),
-        "dance" => e("Dance", "Bailar", "Danser"),
-        "think" => e("Think", "Pensar", "Réfléchir"),
-        k => match shots::name(k, l as usize) {
-            "?" => key,
-            n => n,
-        },
     }
 }
 

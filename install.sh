@@ -313,6 +313,8 @@ compilar() {
     if [ -d "$CACHE" ] && [ "$(du -sk "$CACHE" | cut -f1)" -gt 3145728 ]; then
         rm -rf "$CACHE" && info "$(m 'Caché de compilación vaciada (pasaba de 3 GB)' 'Build cache emptied (it was over 3 GB)' 'Cache de compilation vidé (il dépassait 3 Go)')"
     fi
+    # The page for the browser; without it the application still works.
+    (cd "$src" && CARGO_TARGET_DIR="$CACHE" sh scripts/build-web.sh && mkdir -p target && cp -R "$CACHE/web-dist" target/) || info "$(m 'No se pudo incluir la versión para el navegador.' 'The browser version could not be included.' "La version pour le navigateur n'a pas pu être incluse.")"
     (cd "$src" && ANIMATRA_COMMIT="$sha" CARGO_TARGET_DIR="$CACHE" cargo build --release --locked -p animatra) || fail "$(m 'La compilación falló.' 'The build failed.' 'La compilation a échoué.')"
     version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$src/Cargo.toml" | head -n 1)"
     etiqueta="$REF${sha:+@$sha}"

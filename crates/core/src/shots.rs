@@ -105,7 +105,7 @@ pub fn recommend(shot: &Shot, index: usize, last: bool, others: usize) -> Vec<Ta
 }
 
 /// Reasons given by the rules, in English, Spanish and French.
-const REASONS: [[&str; 3]; 13] = [
+pub const REASONS: [[&str; 3]; 13] = [
     ["Opens the scene: shows where everybody is", "Abre la escena: muestra dónde está cada quien", "Ouvre la scène : montre où se trouve chacun"],
     ["Closes the scene by leaving the characters", "Cierra la escena alejándose de los personajes", "Ferme la scène en quittant les personnages"],
     ["Follows the movement with the whole body in frame", "Sigue el movimiento con todo el cuerpo en cuadro", "Suit le mouvement avec le corps entier dans le cadre"],

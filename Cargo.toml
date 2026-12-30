@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/engine", "crates/ai", "crates/media", "crates/app"]
+members = ["crates/core", "crates/engine", "crates/ai", "crates/media", "crates/app", "crates/web"]
 
 [workspace.package]
 version = "0.1.0"
@@ -33,3 +33,12 @@ debug = false
 
 [profile.release]
 strip = true
+
+# For the browser, a small download matters more than build time.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+strip = "debuginfo"

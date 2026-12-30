@@ -43,6 +43,13 @@ pub struct Host {
     pub seek: Option<(f32, bool)>,
     /// Last changes made by an assistant, for the interface.
     pub log: Vec<String>,
+    /// The same news for the web page, which may ask later: the number tells whether they are new.
+    pub last_seek: (u64, f32, bool),
+    pub last_change: (u64, String),
+    /// Grows when another project is opened.
+    pub epoch: u64,
+    /// The current call comes from a person in the web page, not from an assistant.
+    by_user: bool,
 }
 
 pub fn library() -> Library {
@@ -71,6 +78,7 @@ impl Host {
     pub fn open(&mut self, path: &Path) -> Result<(), String> {
         let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         self.editor = Editor::new(Project::from_json(&text)?);
+        self.epoch += 1;
         self.path = Some(std::path::absolute(path).unwrap_or(path.into()));
         Ok(())
     }
@@ -104,6 +112,7 @@ impl Host {
 
     pub fn new_project(&mut self, title: &str) {
         self.editor = Editor::new(Project { title: title.into(), ..Default::default() });
+        self.epoch += 1;
         self.path = None;
     }
 
@@ -187,7 +196,13 @@ impl Host {
 
     /// A call from an assistant.
     pub fn call(&mut self, tool: &str, args: Value) -> Outcome {
-        match self.dispatch(tool, args) {
+        let own = tool.strip_prefix("user:");
+        self.by_user = own.is_some();
+        let r = match own.and_then(|t| t.strip_prefix("__")) {
+            Some(t) => self.page(t, &args),
+            None => self.dispatch(own.unwrap_or(tool), args),
+        };
+        match r {
             Ok(o) => o,
             Err(e) => Outcome::Now(Err(e)),
         }
@@ -204,15 +219,19 @@ impl Host {
             if tool == "add_audio" {
                 args["path"] = self.bring_audio(args["path"].as_str().unwrap_or_default())?.into();
             }
-            if tool == "add_take" {
+            let group = args.as_object_mut().and_then(|a| a.remove("group"));
+            if tool == "add_take" && !self.by_user {
                 args["author"] = Author::Ai.key().into();
             }
-            if tool == "update_take" {
+            if tool == "update_take" && !self.by_user {
                 args["changes"]["author"] = Author::Ai.key().into();
             }
             let c: Command = serde_json::from_value(args).map_err(|e| e.to_string())?;
-            let msg = self.editor.run(c)?;
-            self.log.push(msg.clone());
+            let msg = match group.as_ref().and_then(Value::as_str) {
+                Some(g) => self.editor.run_grouped(c, g)?,
+                None => self.editor.run(c)?,
+            };
+            self.tell(&msg);
             return text(msg);
         }
         match tool {
@@ -226,11 +245,12 @@ impl Host {
                 if !done {
                     return Err(format!("nothing to {tool}"));
                 }
-                self.log.push(tool.into());
+                self.tell(tool);
                 text(format!("{tool} done"))
             }
             "seek" => {
                 let t = self.moment(&args, 0.0)?;
+                self.last_seek = (self.last_seek.0 + 1, t, args["play"].as_bool().unwrap_or(false));
                 self.seek = Some((t, args["play"].as_bool().unwrap_or(false)));
                 text(format!("Showing second {t:.1}"))
             }
@@ -275,7 +295,7 @@ impl Host {
                 let id = str_of(&args, "id").ok_or("which one?")?;
                 let data = library().get(&id).ok_or_else(|| format!("«{id}» is not in the library"))?;
                 let msg = self.editor.run(Command::ImportCharacter { data, replace: str_of(&args, "replace") })?;
-                self.log.push(msg.clone());
+                self.tell(&msg);
                 text(msg)
             }
             "new_project" | "open_project" if self.editor.dirty() => Err("the current project has unsaved changes: use save_project first".into()),
@@ -304,6 +324,103 @@ impl Host {
             }),
             _ => Err(format!("unknown tool «{tool}»")),
         }
+    }
+
+    fn tell(&mut self, msg: &str) {
+        if !self.by_user {
+            self.log.push(msg.into());
+            self.last_change = (self.last_change.0 + 1, msg.into());
+        }
+    }
+
+    /// What only the web page asks for. Assistants cannot reach these: some discard work.
+    fn page(&mut self, tool: &str, args: &Value) -> Result<Outcome, String> {
+        let json = |v: Value| Ok(Outcome::Now(Ok(vec![Content::text(v.to_string())])));
+        let discard = args["discard"] == true;
+        match tool {
+            "state" => {
+                let version = format!("{}.{}.{}", std::process::id(), self.epoch, self.editor.revision);
+                let mut v = json!({
+                    "version": version, "dirty": self.editor.dirty(), "undo": self.editor.can_undo(), "redo": self.editor.can_redo(),
+                    "file": self.path.as_ref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy()),
+                    "seek": self.last_seek, "change": self.last_change,
+                    "export": match &*self.export.lock().unwrap() {
+                        Export::None => Value::Null,
+                        Export::Running { done, total, .. } => json!({"progress": *done as f32 / (*total).max(1) as f32}),
+                        Export::Done(p) => json!({"done": p.file_name().map(|n| n.to_string_lossy())}),
+                        Export::Failed(e) => json!({"failed": e}),
+                    },
+                });
+                if args["version"] != version.as_str() {
+                    v["project"] = serde_json::from_str(&self.project().to_json()).unwrap();
+                }
+                json(v)
+            }
+            "snapshot" => json(json!({"project": self.project().to_json(), "base": self.base()})),
+            "projects" => json(self.projects().iter().map(|p| json!({"path": p, "name": p.file_stem().map(|n| n.to_string_lossy())})).collect()),
+            "new" | "open" if self.editor.dirty() && !discard => Err("unsaved".into()),
+            "new" => {
+                self.new_project(args["title"].as_str().unwrap_or("Untitled"));
+                clear_autosave();
+                json(Value::Null)
+            }
+            "open" => {
+                let path = PathBuf::from(args["path"].as_str().ok_or("which file?")?);
+                // Only the projects of the list.
+                if !self.projects().contains(&path) {
+                    return Err("that project is not in the list".into());
+                }
+                self.open(&path)?;
+                clear_autosave();
+                json(Value::Null)
+            }
+            "save" => {
+                let path = match args["name"].as_str() {
+                    Some(n) => {
+                        let p = paths::projects().join(format!("{}.{EXT}", file_name(n)));
+                        if p.exists() && self.path.as_ref() != Some(&p) && args["replace"] != true {
+                            return Err("exists".into());
+                        }
+                        Some(p)
+                    }
+                    None if self.path.is_none() => return Err("name".into()),
+                    None => None,
+                };
+                let p = self.save(path)?;
+                json(json!(p))
+            }
+            "audio" => {
+                let from = PathBuf::from(args["path"].as_str().ok_or("which file?")?);
+                json(json!(self.bring_audio(&from.to_string_lossy())?))
+            }
+            "export" => {
+                let dir = if self.path.is_some() { self.base() } else { paths::projects() };
+                fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                self.start_export(&dir.join(format!("{}.mp4", file_name(&self.project().title))))?;
+                json(Value::Null)
+            }
+            "cancel_export" => {
+                self.cancel_export();
+                json(Value::Null)
+            }
+            "exported" => match &*self.export.lock().unwrap() {
+                Export::Done(p) => json(json!(p)),
+                _ => Err("there is no finished video".into()),
+            },
+            _ => Err(format!("unknown request «{tool}»")),
+        }
+    }
+
+    /// Projects that the web page can open: those of its folder and of the current one.
+    fn projects(&self) -> Vec<PathBuf> {
+        let mut dirs = vec![paths::projects()];
+        if self.path.is_some() && self.base() != dirs[0] {
+            dirs.push(self.base());
+        }
+        let files = dirs.iter().filter_map(|d| fs::read_dir(d).ok()).flatten().flatten().map(|e| e.path());
+        let mut v: Vec<_> = files.filter(|p| p.extension().is_some_and(|e| e == EXT)).collect();
+        v.sort();
+        v
     }
 
     /// Second of the film for `{time}` or `{shot}`; `inside` is the point of the shot.
@@ -400,6 +517,15 @@ impl Host {
     }
 }
 
+/// A title as the name of a file, without anything that could lead to another folder.
+fn file_name(title: &str) -> String {
+    let clean: String = title.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).take(80).collect();
+    match clean.trim().trim_matches('.').trim() {
+        "" => "Untitled".into(),
+        n => n.into(),
+    }
+}
+
 pub fn clear_autosave() {
     let _ = fs::remove_file(paths::autosave());
 }
@@ -423,4 +549,22 @@ pub fn render_images(p: &Project, width: u32, moments: &[(f32, Option<String>)])
     let _ = fs::remove_file(file);
     let _ = fs::remove_dir_all(dir);
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn titles_cannot_leave_the_folder() {
+        assert_eq!(file_name("../../etc/passwd"), "-..-etc-passwd");
+        assert_eq!((file_name(".."), file_name("¿Qué? ")), ("Untitled".into(), "¿Qué-".into()));
+    }
+
+    #[test]
+    fn an_assistant_cannot_use_the_requests_of_the_page() {
+        let mut h = Host::default();
+        assert!(matches!(h.call("__new", json!({"discard": true})), Outcome::Now(Err(_))));
+        assert!(matches!(h.call("user:__state", json!({})), Outcome::Now(Ok(_))));
+    }
 }

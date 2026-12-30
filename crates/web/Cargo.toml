@@ -1,0 +1,22 @@
+[package]
+name = "animatra-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Here and not only below because the macros of Bevy look for it in this section.
+[dependencies]
+bevy.workspace = true
+
+# Empty on other systems: the desktop application uses the engine directly.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+animatra-core.workspace = true
+animatra-engine.workspace = true
+bevy = { workspace = true, features = ["web", "webgl2"] }
+serde_json.workspace = true
+wasm-bindgen = "0.2"

@@ -18,6 +18,16 @@ pub enum Who {
     Error,
 }
 
+impl Who {
+    pub fn key(&self) -> &'static str {
+        match self {
+            Who::User => "user",
+            Who::Assistant => "assistant",
+            Who::Error => "error",
+        }
+    }
+}
+
 /// The text, and the session to continue later.
 type Answer = Result<(String, Option<String>), String>;
 

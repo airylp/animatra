@@ -17,6 +17,7 @@ rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 serde.workspace = true
 serde_json.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
+tiny_http = { version = "0.12", default-features = false }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = { version = "0.1", default-features = false }

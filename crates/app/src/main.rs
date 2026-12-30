@@ -4,8 +4,10 @@
 mod chat;
 mod host;
 mod icon;
+mod labels;
 mod lang;
 mod ui;
+mod web;
 mod window;
 
 use host::{Export, Host, Outcome};
@@ -31,6 +33,8 @@ const HELP: &str = "Animatra, animated short films with an AI assistant
   animatra connect --list            assistants found on this computer
   animatra disconnect ASSISTANT      undo the connection
   animatra export PROJECT.animatra OUT.mp4
+  animatra web [--listen ADDRESS:PORT]
+                                      work from the browser
   animatra call TOOL [JSON]          use a tool of the running application
   animatra tools                     list the tools
   animatra mcp                       MCP server (assistants run this one)
@@ -45,6 +49,8 @@ fn main() -> ExitCode {
         ["--version" | "-V", ..] => print(&format!("animatra {}", env!("CARGO_PKG_VERSION"))),
         ["mcp", ..] => serve_mcp(),
         ["serve", rest @ ..] => serve(rest.first().copied()),
+        ["web"] => web::run("127.0.0.1:8787"),
+        ["web", "--listen", address] => web::run(address),
         ["call", tool, rest @ ..] => call(tool, rest.first().copied().unwrap_or("{}")),
         ["tools"] => print(&animatra_ai::tools::list().iter().map(|t| format!("{:18} {}", t["name"].as_str().unwrap(), t["description"].as_str().unwrap())).collect::<Vec<_>>().join("\n")),
         ["connect", rest @ ..] => connect_command(rest),
@@ -127,7 +133,7 @@ pub fn attend(host: &mut Host, c: link::Incoming) {
 pub const HANDOVER: &str = "__handover";
 
 /// The application without a window, for servers and tests.
-fn serve(file: Option<&str>) -> Result<(), String> {
+pub fn serve(file: Option<&str>) -> Result<(), String> {
     let mut host = Host::default();
     match file {
         Some(f) => host.open_keeping(Path::new(f)).map(drop)?,

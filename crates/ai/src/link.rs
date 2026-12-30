@@ -40,13 +40,15 @@ pub struct Incoming {
 /// Longest request accepted.
 const MAX: u64 = 8 << 20;
 
-fn token() -> io::Result<String> {
+/// Random key of 48 characters.
+pub fn token() -> io::Result<String> {
     let mut b = [0u8; 24];
     getrandom::fill(&mut b).map_err(|e| io::Error::other(e.to_string()))?;
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
-fn write_private(path: &Path, text: &str) -> io::Result<()> {
+/// Writes a file that only the user can read.
+pub fn write_private(path: &Path, text: &str) -> io::Result<()> {
     if let Some(d) = path.parent() {
         fs::create_dir_all(d)?;
     }
@@ -88,7 +90,15 @@ fn serve(stream: TcpStream, token: &str, calls: Sender<Incoming>) {
         let (reply, answer) = channel();
         let r = match calls.send(Incoming { tool: c.tool, args: c.args, reply }) {
             Ok(()) => answer.recv().unwrap_or_else(|_| Err("the application dropped the call".into())),
-            Err(_) => Err("the application is closing".into()),
+            Err(_) => {
+                // Nobody attends here any more: the address is withdrawn, unless it is already
+                // that of another application, and the client connects again.
+                let ours = fs::read_to_string(paths::link()).is_ok_and(|t| t.contains(token));
+                if ours {
+                    let _ = fs::remove_file(paths::link());
+                }
+                return;
+            }
         };
         let Ok(mut text) = serde_json::to_string(&r) else { return };
         text.push('\n');

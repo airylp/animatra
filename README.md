@@ -51,6 +51,16 @@ Then ask for something:
 
 With Claude Code installed you can also chat inside the application, in the **Assistant** tab.
 
+## Work from the browser
+
+```sh
+animatra web
+```
+
+It prints a private link. Open it to write, edit, compare cameras, play the film and export, from this
+computer or, with `--listen`, from another one or a phone. It shares the project with the window and with
+your assistant. See **[Animatra in the browser](docs/WEB.md)**.
+
 ## Your first film
 
 1. Open the **Script** tab and press **Example**, or [write your own](docs/SCRIPT.md).
@@ -67,6 +77,7 @@ Space plays and pauses, the arrow keys move one frame, and Ctrl/⌘+Z undoes.
 You need Rust 1.97.1 or later, and FFmpeg to export. On Linux no extra system headers are required.
 
 ```sh
+scripts/build-web.sh                  # optional: includes the web page
 cargo run --release -p animatra
 cargo test --workspace
 ```

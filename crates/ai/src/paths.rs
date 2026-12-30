@@ -32,3 +32,8 @@ pub fn autosave() -> PathBuf {
 pub fn link() -> PathBuf {
     config().join("link.json")
 }
+
+/// Folder offered for the projects of people who work from the browser.
+pub fn projects() -> PathBuf {
+    env::var_os("ANIMATRA_HOME").map_or_else(|| home().join("Animatra"), |h| PathBuf::from(h).join("projects"))
+}
