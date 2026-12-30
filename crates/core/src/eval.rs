@@ -196,18 +196,21 @@ fn frame(p: &Project, scene_i: usize, shot_i: usize, local: f32, global: f32, ta
             // The puppets are moved by hand: tiny errors between poses.
             let n = hash(&format!("{who}{}", (ag * 12.0).round() as i64));
             let j = |s: u32| ((n >> s & 255) as f32 / 255.0 - 0.5) * 2.0;
-            position[0] += j(0) * 0.004;
-            pose.torso[2] += j(8) * 0.012;
-            pose.head[0] += j(16) * 0.018;
-            pose.arms[0][0] += j(20) * 0.03;
-            pose.arms[1][0] += j(4) * 0.03;
+            position[0] += j(0) * 0.001;
+            pose.torso[2] += j(8) * 0.003;
+            pose.head[0] += j(16) * 0.005;
+            pose.arms[0][0] += j(20) * 0.012;
+            pose.arms[1][0] += j(4) * 0.012;
         }
         actors.push(ActorState { character: who.clone(), position, yaw, pose, hidden: false });
     }
 
     let default = Take::default();
     let take = take.and_then(|id| shot.takes.iter().find(|t| t.id == id)).or(shot.take()).unwrap_or(&default);
-    let camera = camera(p, shot, take, &mut actors, &|w, k| place(w, k), k, local);
+    // The camera follows the poses that are seen: if it moved on between two of them, people would
+    // shake against the background. In stop motion it is moved by hand too, once per pose.
+    let (ck, ct) = if p.style == Style::StopMotion { (ak, at) } else { (k, local) };
+    let camera = camera(p, shot, take, &mut actors, &|w, q| place(w, if q == ck { ak } else { q }), ck, ct);
     let subtitle = (shot.kind == LineKind::Dialogue).then(|| {
         let name = shot.character.as_deref().and_then(|c| p.character(c)).map_or("", |c| &c.name);
         (name.to_owned(), shot.text.clone())

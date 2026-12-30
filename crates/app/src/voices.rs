@@ -47,6 +47,11 @@ fn cache(key: &str) -> PathBuf {
     paths::config().join("voices").join("lines").join(format!("{key}.wav"))
 }
 
+/// Whether a line is among those already made, from where any project can take it again.
+pub fn made(key: &str) -> bool {
+    cache(key).is_file() && cache(key).with_extension("mouth").is_file()
+}
+
 pub fn installed() -> bool {
     engine::installed(&dir())
 }

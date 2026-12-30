@@ -502,15 +502,34 @@ function diskCard() {
   };
   const row = (f) => h("li.row", {},
     h("span.grow", {}, h("span.cut", { title: f.name }, f.text || f.name),
-      h("small.cut", {}, [kinds[f.kind], f.text && f.name].filter(Boolean).join(" · "), f.unused && h("span.warn", {}, " · ", t("Not in use", "Sin usar", "Inutilisé")))),
+      h("small.cut", {}, [kinds[f.kind], f.text && f.name].filter(Boolean).join(" · "), f.unused && h("span.warn", {}, " · ", t("Not in use", "Sin usar", "Inutilisé")),
+        f.kept && [" · ", t("Kept for Undo", "Se conserva para Deshacer", "Conservé pour Annuler")])),
     f.bytes == null ? h("span.error", {}, t("Missing", "Falta", "Manquant")) : h("span.size", {}, size(f.bytes)));
+  const loose = disk.folders.flatMap((d) => d.files.filter((f) => f.unused).map((f) => ({ ...f, path: `${d.name}/${f.name}` })));
   return card(t("Disk space", "Espacio en disco", "Espace disque"),
     h("div.row", {}, h("span.grow.muted", {}, disk.saved ? t("This project", "Este proyecto", "Ce projet") : t("Not saved yet: only its sounds and videos take space.", "Todavía sin guardar: solo ocupan espacio sus sonidos y videos.", "Pas encore enregistré : seuls ses sons et vidéos prennent de la place.")), h("b.total", {}, size(disk.bytes))),
     disk.folders.map((d) => h("details.folder", { open: !folded.has(d.name), ontoggle: (e) => folded[e.target.open ? "delete" : "add"](d.name) },
       h("summary", { "data-k": "folder " + d.name }, h("span.grow.cut", { title: d.name }, d.main ? t("Project folder", "Carpeta del proyecto", "Dossier du projet") : d.name),
         h("small", {}, `${d.files.length} ${d.files.length === 1 ? t("file", "archivo", "fichier") : t("files", "archivos", "fichiers")}`), h("span.size", {}, size(d.bytes))),
       d.main && h("small.where", {}, d.name),
-      h("ul", {}, d.files.map(row)))));
+      h("ul", {}, d.files.map(row)))),
+    loose.length > 0 && button(`${t("Delete unused files", "Borrar lo que está sin usar", "Supprimer les fichiers inutilisés")} (${size(loose.reduce((n, f) => n + f.bytes, 0))})`, () => cleanDialog(loose)));
+}
+
+function cleanDialog(files) {
+  const go = button(t("Delete", "Borrar", "Supprimer"), async () => {
+    go.disabled = true;
+    try {
+      const r = await call("__clean", { files: files.map((f) => f.path) });
+      toast(`${t("Space freed:", "Espacio liberado:", "Espace libéré :")} ${size(r.bytes)}`);
+    } catch (e) { toast(e.message, true); }
+    closeDialog();
+    measure(0);
+  }, ".main");
+  dialog(h("h2", {}, t("Delete these files?", "¿Borrar estos archivos?", "Supprimer ces fichiers ?")),
+    h("p.muted", {}, t("No project in this folder uses them. They cannot be recovered.", "Ningún proyecto de esta carpeta los usa. No se podrán recuperar.", "Aucun projet de ce dossier ne les utilise. Ils ne pourront pas être récupérés.")),
+    h("div.list", {}, files.map((f) => h("div", {}, h("span.grow.cut", { title: f.path }, f.path), h("span.size", {}, size(f.bytes))))),
+    h("div.row.end", {}, cancel(), go));
 }
 
 function renderHome() {

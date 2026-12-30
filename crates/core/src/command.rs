@@ -366,6 +366,11 @@ impl Editor {
         changed
     }
 
+    /// Every version that undo and redo can bring back.
+    pub fn history(&self) -> impl Iterator<Item = &Project> {
+        self.undo.iter().chain(&self.redo)
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }

@@ -1,4 +1,4 @@
-//! What a project takes on disk, file by file. It only looks: nothing is changed or deleted.
+//! What a project takes on disk, file by file, and removal of what it no longer uses.
 
 use animatra_core::Project;
 use serde_json::{Value, json};
@@ -19,6 +19,8 @@ struct Entry {
     /// What is said in it, for the voices.
     text: String,
     unused: bool,
+    /// Out of use, but undo could still bring it back.
+    kept: bool,
 }
 
 fn size(path: &Path) -> Option<u64> {
@@ -32,15 +34,15 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// `file` is the saved project, if it is. `videos` is the folder of its exports, `names` how they
-/// may be called and `last` the latest one.
-pub fn report(p: &Project, file: Option<&Path>, videos: &Path, names: &[String], last: Option<&Path>) -> Value {
+/// may be called and `last` the latest one. `undo` are the sounds that undo could need.
+pub fn report(p: &Project, file: Option<&Path>, videos: &Path, names: &[String], last: Option<&Path>, undo: &HashSet<String>) -> Value {
     let base = file.and_then(Path::parent).unwrap_or(Path::new(""));
     let mut seen = HashSet::new();
     let mut all: Vec<Entry> = vec![];
     let mut add = |path: PathBuf, kind, text: String, unused, needed| {
         let bytes = size(&path);
         if (bytes.is_some() || needed) && seen.insert(path.clone()) {
-            all.push(Entry { path, bytes, kind, text, unused });
+            all.push(Entry { path, bytes, kind, text, unused, kept: false });
         }
     };
     if let Some(f) = file {
@@ -80,6 +82,10 @@ pub fn report(p: &Project, file: Option<&Path>, videos: &Path, names: &[String],
                 add(f, kind, String::new(), unused, false);
             }
         }
+        let undo: HashSet<_> = undo.iter().map(|a| base.join(a)).collect();
+        for e in all.iter_mut().filter(|e| e.unused && undo.contains(&e.path)) {
+            (e.unused, e.kept) = (false, true);
+        }
     }
 
     let mut folders: Vec<(PathBuf, Vec<Entry>)> = vec![];
@@ -98,12 +104,28 @@ pub fn report(p: &Project, file: Option<&Path>, videos: &Path, names: &[String],
             json!({
                 "name": inside.unwrap_or(dir).to_string_lossy(), "main": file.is_some() && dir == base, "bytes": sum(v),
                 "files": v.iter().map(|e| json!({
-                    "name": e.path.file_name().map(|n| n.to_string_lossy()), "bytes": e.bytes, "kind": e.kind, "text": e.text, "unused": e.unused,
+                    "name": e.path.file_name().map(|n| n.to_string_lossy()), "bytes": e.bytes, "kind": e.kind, "text": e.text, "unused": e.unused, "kept": e.kept,
                 })).collect::<Vec<_>>(),
             })
         })
         .collect();
     json!({"saved": file.is_some(), "bytes": folders.iter().map(|(_, v)| sum(v)).sum::<u64>(), "folders": list})
+}
+
+/// Deletes the files of `wanted` («folder/name») that `report` still gives as unused, and nothing
+/// else. Returns how many and their bytes.
+pub fn clean(report: &Value, base: &Path, wanted: &[String]) -> Result<(u64, u64), String> {
+    let (mut count, mut bytes) = (0, 0);
+    for folder in report["folders"].as_array().into_iter().flatten() {
+        let Some(dir) = OWN.into_iter().find(|d| folder["name"] == *d) else { continue };
+        for f in folder["files"].as_array().into_iter().flatten().filter(|f| f["unused"] == true) {
+            let Some(name) = f["name"].as_str().filter(|n| wanted.contains(&format!("{dir}/{n}"))) else { continue };
+            fs::remove_file(base.join(dir).join(name)).map_err(|e| format!("{name}: {e}"))?;
+            count += 1;
+            bytes += f["bytes"].as_u64().unwrap_or(0);
+        }
+    }
+    Ok((count, bytes))
 }
 
 #[cfg(test)]
@@ -131,7 +153,7 @@ mod tests {
         for (f, n) in [("audio/mine.wav", 10), ("audio/theirs.wav", 100), ("voices/old.wav", 1000), ("Film.mp4", 10_000), ("Other.mp4", 100_000), ("notes.txt", 5)] {
             fs::write(dir.join(f), vec![0; n]).unwrap();
         }
-        let r = report(&p, Some(&file), &dir, &["Film".into()], None);
+        let r = report(&p, Some(&file), &dir, &["Film".into()], None, &HashSet::new());
         let text = r.to_string();
         assert_eq!(r["bytes"], 11_010 + p.to_json().len());
         assert!(!text.contains("theirs") && !text.contains("Other") && !text.contains("notes"));
@@ -139,8 +161,19 @@ mod tests {
         assert!(find("lost.wav")["bytes"].is_null());
         assert!(find("old.wav")["unused"] == true && find("mine.wav")["unused"] == false);
 
-        let new = report(&Project::default(), None, &dir, &["New".into()], None);
+        let new = report(&Project::default(), None, &dir, &["New".into()], None, &HashSet::new());
         assert!(new["saved"] == false && new["bytes"] == 0);
+
+        // What undo needs stays, and only what was asked for is deleted.
+        fs::write(dir.join("audio/undone.wav"), "x").unwrap();
+        fs::write(dir.join("audio/new.wav"), "x").unwrap();
+        let r = report(&p, Some(&file), &dir, &["Film".into()], None, &["audio/undone.wav".to_owned()].into());
+        let wanted = ["voices/old.wav", "audio/undone.wav", "audio/mine.wav", "audio/theirs.wav", "/Film.mp4", "audio/../notes.txt"].map(String::from);
+        assert_eq!(clean(&r, &dir, &wanted), Ok((1, 1000)));
+        assert!(!dir.join("voices/old.wav").exists());
+        for f in ["audio/undone.wav", "audio/new.wav", "audio/mine.wav", "audio/theirs.wav", "Film.mp4", "notes.txt"] {
+            assert!(dir.join(f).exists(), "{f}");
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 }

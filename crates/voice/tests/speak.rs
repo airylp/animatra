@@ -16,6 +16,8 @@ fn speaks_on_this_system() {
         assert!((0.8..6.0).contains(&seconds) && samples.iter().any(|s| s.unsigned_abs() > 3000), "{seconds} s");
     }
     if std::env::var_os("ANIMATRA_VOICES").is_none() {
-        std::fs::remove_dir_all(dir).unwrap();
+        // Windows keeps the libraries of the engine locked until this process ends.
+        let removed = std::fs::remove_dir_all(dir);
+        assert!(cfg!(windows) || removed.is_ok(), "{removed:?}");
     }
 }

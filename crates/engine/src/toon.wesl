@@ -2,6 +2,7 @@
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_fragment::pbr_input_from_standard_material,
+    mesh_functions::get_world_from_local,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
 
@@ -31,13 +32,22 @@ fn noise(p: vec3<f32>) -> f32 {
     return mix(mix(x00, x10, u.y), mix(x01, x11, u.y), u.z);
 }
 
+/// Noise that fades out where it would be finer than a pixel, which would make it sparkle.
+fn fine(p: vec3<f32>) -> f32 {
+    let w = fwidth(p);
+    return (noise(p) - 0.5) * (1.0 - smoothstep(0.25, 0.7, max(w.x, max(w.y, w.z))));
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
     let base = pbr.material.base_color;
 
-    // Fingerprints on the clay, in object-independent coordinates small enough not to distract.
-    let grain = (noise(in.world_position.xyz * 38.0) + noise(in.world_position.xyz * 90.0) - 1.0) * toon.look.w;
+    // Fingerprints on the clay. They belong to each piece and move with it, at the same size in all.
+    let m = get_world_from_local(in.instance_index);
+    let d = in.world_position.xyz - m[3].xyz;
+    let own = vec3<f32>(dot(d, normalize(m[0].xyz)), dot(d, normalize(m[1].xyz)), dot(d, normalize(m[2].xyz)));
+    let grain = (fine(own * 38.0) + fine(own * 90.0)) * toon.look.w;
     pbr.N = normalize(pbr.N + vec3<f32>(grain, -grain, grain * 0.5));
 
     pbr.material.base_color = vec4<f32>(1.0, 1.0, 1.0, base.a);

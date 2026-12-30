@@ -21,7 +21,7 @@ open, with or without a window, the page works on that same project; if not, it 
 |---|---|
 | Projects and saving | The `Animatra` folder of your user, and the folder of the open project |
 | Export video | Saved next to the project; then you can download it |
-| Disk space | The files of the open project by folder: project, videos, voices and sounds. It marks what is missing and what is no longer used |
+| Disk space | The files of the open project by folder: project, videos, voices and sounds. It marks what is missing and what is no longer used, which you can delete |
 | Assistant | Claude Code of that computer, limited to the tools of Animatra |
 
 ## Safety

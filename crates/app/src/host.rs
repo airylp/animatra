@@ -371,12 +371,11 @@ impl Host {
             }
             "snapshot" => json(json!({"project": self.project().to_json(), "base": self.base()})),
             "projects" => json(self.projects().iter().map(|p| json!({"path": p, "name": p.file_stem().map(|n| n.to_string_lossy())})).collect()),
-            "files" => {
-                let videos = if self.path.is_some() { self.base() } else { paths::projects() };
-                let mut names = vec![file_name(&self.project().title)];
-                names.extend(self.path.as_ref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().into_owned()).filter(|n| *n != names[0]));
-                let last = if let Export::Done(p) = &*self.export.lock().unwrap() { Some(p.clone()) } else { None };
-                json(crate::files::report(self.project(), self.path.as_deref(), &videos, &names, last.as_deref()))
+            "files" => json(self.files()),
+            "clean" => {
+                let wanted: Vec<String> = serde_json::from_value(args["files"].clone()).map_err(|e| e.to_string())?;
+                let (count, bytes) = crate::files::clean(&self.files(), &self.base(), &wanted)?;
+                json(json!({"count": count, "bytes": bytes}))
             }
             "new" | "open" if self.editor.dirty() && !discard => Err("unsaved".into()),
             "new" => {
@@ -440,6 +439,18 @@ impl Host {
             },
             _ => Err(format!("unknown request «{tool}»")),
         }
+    }
+
+    /// What the project takes on disk.
+    fn files(&self) -> Value {
+        let videos = if self.path.is_some() { self.base() } else { paths::projects() };
+        let mut names = vec![file_name(&self.project().title)];
+        names.extend(self.path.as_ref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().into_owned()).filter(|n| *n != names[0]));
+        let last = if let Export::Done(p) = &*self.export.lock().unwrap() { Some(p.clone()) } else { None };
+        // A generated line comes back from the lines already made; a recording would be lost.
+        let lost = |a: &&animatra_core::AudioClip| a.speech.as_ref().is_none_or(|k| !crate::voices::made(k));
+        let undo = self.editor.history().flat_map(|p| &p.audio).filter(lost).map(|a| a.path.clone()).collect();
+        crate::files::report(self.project(), self.path.as_deref(), &videos, &names, last.as_deref(), &undo)
     }
 
     /// Projects that the web page can open: those of its folder and of the current one.
