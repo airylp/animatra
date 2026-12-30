@@ -2,11 +2,13 @@
 //! Animatra: animated short films, edited together with an AI assistant.
 
 mod chat;
+mod files;
 mod host;
 mod icon;
 mod labels;
 mod lang;
 mod ui;
+mod voices;
 mod web;
 mod window;
 
@@ -21,7 +23,7 @@ use std::{
     io::{BufRead, IsTerminal, Write},
     path::{Path, PathBuf},
     process::{ExitCode, Stdio},
-    sync::{Arc, Mutex, mpsc::channel},
+    sync::{Arc, Mutex, mpsc::{RecvTimeoutError, channel}},
     thread,
     time::{Duration, Instant},
 };
@@ -35,6 +37,7 @@ const HELP: &str = "Animatra, animated short films with an AI assistant
   animatra export PROJECT.animatra OUT.mp4
   animatra web [--listen ADDRESS:PORT]
                                       work from the browser
+  animatra voices                    download the generated voices (135 MB)
   animatra call TOOL [JSON]          use a tool of the running application
   animatra tools                     list the tools
   animatra mcp                       MCP server (assistants run this one)
@@ -56,6 +59,8 @@ fn main() -> ExitCode {
         ["connect", rest @ ..] => connect_command(rest),
         ["disconnect", id] => connect::Assistant::find(id).ok_or_else(|| format!("unknown assistant «{id}»")).and_then(|a| a.disconnect()).map(|m| println!("{m}")),
         ["export", project, out, rest @ ..] => export(Path::new(project), Path::new(out), rest),
+        ["voices"] => voices_command(),
+        ["__voice", file] => voices::speak(Path::new(file)),
         ["--iconset", dir] => icon::iconset(Path::new(dir)),
         ["--ico", file] => icon::ico(Path::new(file)),
         ["__frames", project, dir, width, spec] => frames(Path::new(project), Path::new(dir), width, spec),
@@ -142,7 +147,15 @@ pub fn serve(file: Option<&str>) -> Result<(), String> {
     let (tx, rx) = channel();
     link::listen(tx).map_err(|e| e.to_string())?;
     eprintln!("Animatra is ready without a window. Ctrl+C to stop it.");
-    for c in rx {
+    loop {
+        let before = host.editor.revision;
+        host.attend_voices();
+        keep(&host, before);
+        let c = match rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(c) => c,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         if c.tool == HANDOVER {
             // A window has been opened: it continues with this same project.
             host.autosave();
@@ -153,10 +166,32 @@ pub fn serve(file: Option<&str>) -> Result<(), String> {
         }
         let before = host.editor.revision;
         attend(&mut host, c);
-        if host.editor.revision != before && host.editor.dirty() {
-            host.autosave();
-        }
+        keep(&host, before);
     }
+    Ok(())
+}
+
+/// Saves a copy of the unsaved work if there is something new.
+fn keep(host: &Host, before: u64) {
+    if host.editor.revision != before && host.editor.dirty() {
+        host.autosave();
+    }
+}
+
+fn voices_command() -> Result<(), String> {
+    let l = lang::Lang::system();
+    if !voices::installed() {
+        let mut shown = u64::MAX;
+        voices::install(|n, total| {
+            let percent = n * 100 / total;
+            if percent != shown {
+                shown = percent;
+                eprint!("\r  {percent} %");
+            }
+        })?;
+        eprintln!();
+    }
+    println!("{}", l.t("The voices are ready.", "Las voces están listas.", "Les voix sont prêtes."));
     Ok(())
 }
 

@@ -27,6 +27,8 @@ choices!(Emotion { Neutral = "neutral", Happy = "happy", Sad = "sad", Angry = "a
 choices!(/// What an actor does during a shot.
     Clip { Idle = "idle", Walk = "walk", Run = "run", Wave = "wave", Jump = "jump", Point = "point", Nod = "nod",
         Shake = "shake", Cheer = "cheer", Sit = "sit", Dance = "dance", Think = "think" });
+choices!(/// Change made to a generated voice.
+    VoiceEffect { None = "none", Robot = "robot", Radio = "radio", Giant = "giant" });
 choices!(LineKind { Action = "action", Dialogue = "dialogue" });
 choices!(Author { Rules = "rules", Ai = "ai", User = "user" });
 choices!(Framing { Full = "full", ExtremeWide = "extreme_wide", Wide = "wide", American = "american", Medium = "medium",
@@ -50,6 +52,8 @@ pub struct Project {
     pub characters: Vec<Character>,
     pub scenes: Vec<Scene>,
     pub audio: Vec<AudioClip>,
+    /// Whether the lines without a recorded voice are said by a generated one.
+    pub voices: bool,
 }
 
 impl Default for Project {
@@ -65,6 +69,7 @@ impl Default for Project {
             characters: vec![],
             scenes: vec![],
             audio: vec![],
+            voices: true,
         }
     }
 }
@@ -80,6 +85,26 @@ pub struct Character {
     pub approved: bool,
     #[serde(default)]
     pub design: Design,
+    /// Generated voice; every character of a project has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<Voice>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Voice {
+    /// From 1 to 10; the first five sound higher.
+    pub speaker: u32,
+    /// 1 is the natural one.
+    pub pitch: f32,
+    pub speed: f32,
+    pub effect: VoiceEffect,
+}
+
+impl Default for Voice {
+    fn default() -> Self {
+        Self { speaker: 1, pitch: 1.0, speed: 1.0, effect: VoiceEffect::None }
+    }
 }
 
 /// Parametric look of a character. Colors are `#rrggbb`.
@@ -235,6 +260,19 @@ pub struct AudioClip {
     pub start: f32,
     #[serde(default = "one")]
     pub gain: f32,
+    /// It is the line of the shot, said by its character.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub voice: bool,
+    /// Key of a generated line; `None` if the sound was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speech: Option<String>,
+    /// Opening of the mouth, a digit from 0 to 9 for every 1/20 of a second.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mouth: String,
+}
+
+fn is_false(v: &bool) -> bool {
+    !v
 }
 
 fn one() -> f32 {
@@ -279,13 +317,14 @@ impl Project {
     }
 
     pub fn from_json(s: &str) -> Result<Self, String> {
-        let p: Self = serde_json::from_str(s).map_err(|e| format!("invalid project: {e}"))?;
+        let mut p: Self = serde_json::from_str(s).map_err(|e| format!("invalid project: {e}"))?;
         if p.format > 1 {
             return Err("this project was made with a newer version of Animatra".into());
         }
         for c in &p.characters {
-            c.design.check().map_err(|e| format!("{}: {e}", c.name))?;
+            c.design.check().and_then(|()| c.voice.as_ref().map_or(Ok(()), Voice::check)).map_err(|e| format!("{}: {e}", c.name))?;
         }
+        crate::voice::assign(&mut p);
         Ok(p)
     }
 

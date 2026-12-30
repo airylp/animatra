@@ -4,9 +4,9 @@ use animatra_core::*;
 use serde_json::{Map, Value, json};
 
 /// Tools that change the project, in the order of the [`Command`] enum.
-pub const EDITS: [&str; 20] = [
+pub const EDITS: [&str; 21] = [
     "set_title", "set_style", "set_format", "write_script", "add_character", "update_character", "remove_character", "import_character", "set_scene",
-    "place_actor", "remove_actor", "update_shot", "set_action", "add_take", "update_take", "choose_take", "remove_take", "add_audio", "update_audio", "remove_audio",
+    "place_actor", "remove_actor", "update_shot", "set_action", "add_take", "update_take", "choose_take", "remove_take", "add_audio", "update_audio", "remove_audio", "set_voices",
 ];
 
 fn keys<T: Copy>(all: &[T], key: fn(T) -> &'static str) -> Value {
@@ -57,6 +57,20 @@ fn design() -> Value {
     })
 }
 
+fn voice() -> Value {
+    json!({
+        "type": "object",
+        "description": "Generated voice of the character; only the fields to change",
+        "additionalProperties": false,
+        "properties": {
+            "speaker": {"type": "integer", "minimum": 1, "maximum": 10, "description": "1 to 5 are higher (women, children), 6 to 10 lower (men)"},
+            "pitch": number("0.6 deep to 1.6 high; 1 natural, 1.2 for a child or a small animal"),
+            "speed": number("0.6 to 1.6; 1 natural"),
+            "effect": keys(VoiceEffect::ALL, VoiceEffect::key),
+        }
+    })
+}
+
 fn camera(required: bool) -> Vec<(&'static str, Value)> {
     vec![
         (if required { "framing*" } else { "framing" }, keys(Framing::ALL, Framing::key)),
@@ -84,7 +98,7 @@ pub fn list() -> Vec<Value> {
         tool("set_style", "Changes the visual style of the whole film.", false, vec![("style*", keys(Style::ALL, Style::key))]),
         tool("set_format", "Changes the size and speed of the video. 1920×1080 for YouTube, 1080×1920 for Shorts.", false, vec![("width*", json!({"type": "integer"})), ("height*", json!({"type": "integer"})), ("fps*", json!({"type": "integer"}))]),
         tool("add_character", "Adds a character that is not in the script yet. The look is proposed from the description; `design` adjusts it.", false, vec![("name*", text("Name")), ("description", text("Look and personality")), ("design", design())]),
-        tool("update_character", "Changes the look or the name of a character.", false, vec![("character*", who()), ("name", text("New name")), ("approved", json!({"type": "boolean", "description": "True only when the user accepts the proposal"})), ("design", design())]),
+        tool("update_character", "Changes the look or the name of a character.", false, vec![("character*", who()), ("name", text("New name")), ("approved", json!({"type": "boolean", "description": "True only when the user accepts the proposal"})), ("design", design()), ("voice", voice())]),
         tool("remove_character", "Removes a character from the project.", false, vec![("character*", who())]),
         tool("set_scene", "Changes the set or the time of day of a scene.", false, vec![("scene*", text("Id of the scene")), ("place", keys(Place::ALL, Place::key)), ("time", keys(DayTime::ALL, DayTime::key))]),
         tool("place_actor", "Places an actor where the scene starts. x goes from left (-) to right (+), z towards the camera (+). Meters.", false, vec![("scene*", text("Id of the scene")), ("character*", who()), ("x*", number("-12 to 12; 1.7 is a good distance between two people")), ("z*", number("-8 to 8; usually near 0")), ("facing", number("Degrees: 0 looks at the audience, 90 to the right, -90 to the left"))]),
@@ -98,8 +112,9 @@ pub fn list() -> Vec<Value> {
         })]),
         tool("choose_take", "Chooses the take that the film uses for a shot.", false, vec![("shot*", shot()), ("take_id*", take())]),
         tool("remove_take", "Deletes a take.", false, vec![("shot*", shot()), ("take_id*", take())]),
-        tool("add_audio", "Adds a recorded voice, music or effect from a file on this computer.", false, vec![("path*", text("Path to a wav, mp3, ogg, m4a or flac file")), ("shot", text("If given, the sound follows this shot")), ("start", number("Seconds from the start of the shot, or of the film")), ("gain", number("1 is the original volume; background music around 0.25"))]),
+        tool("add_audio", "Adds a recorded voice, music or effect from a file on this computer.", false, vec![("path*", text("Path to a wav, mp3, ogg, m4a or flac file")), ("shot", text("If given, the sound follows this shot")), ("start", number("Seconds from the start of the shot, or of the film")), ("gain", number("1 is the original volume; background music around 0.25")), ("voice", json!({"type": "boolean", "description": "True if it is the recorded line of the shot: it replaces the generated voice and moves the mouth"}))]),
         tool("update_audio", "Changes when a sound starts or its volume.", false, vec![("audio*", text("Sound id, e.g. audio-1")), ("start", number("Seconds from the start of the shot, or of the film")), ("gain", number("1 is the original volume"))]),
+        tool("set_voices", "Turns on or off the generated voices of the film. When on (the default), every line of dialogue without a recorded voice is said by the voice of its character, and it is made again by itself after each change.", false, vec![("on*", json!({"type": "boolean"}))]),
         tool("remove_audio", "Removes a sound from the film.", false, vec![("audio*", text("Id of the audio"))]),
         tool("undo", "Undoes the last change, whoever made it.", false, vec![]),
         tool("redo", "Redoes the last change undone.", false, vec![]),

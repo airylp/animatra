@@ -1,6 +1,6 @@
 //! Sound mix, subtitles and video files. FFmpeg does the encoding as a separate program.
 
-use animatra_core::Project;
+use animatra_core::{Project, VoiceEffect, voice::MOUTH_RATE};
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -52,6 +52,10 @@ fn mix(p: &Project, base: &Path, first: usize) -> Result<Option<(Vec<String>, St
         let Some(start) = p.audio_start(a) else { continue };
         let path = base.join(&a.path);
         if !path.is_file() {
+            // A generated line that is not here yet: the film goes on without it.
+            if a.speech.is_some() {
+                continue;
+            }
             return Err(format!("missing audio file: {}", path.display()));
         }
         args.extend(["-i".into(), path.to_string_lossy().into_owned()]);
@@ -80,6 +84,48 @@ pub fn write_mix(p: &Project, base: &Path, out: &Path) -> Result<bool, String> {
         .output()
         .map_err(|e| format!("could not run FFmpeg: {e}"))?;
     if o.status.success() { Ok(true) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_owned()) }
+}
+
+/// Applies the pitch and the effect of a voice, and gives it an even volume.
+pub fn dress(from: &Path, to: &Path, rate: u32, pitch: f32, effect: VoiceEffect) -> Result<(), String> {
+    let pitch = if effect == VoiceEffect::Giant { pitch * 0.8 } else { pitch };
+    let tune = format!("[0:a]asetrate={},aresample={rate},atempo={:.4}", (rate as f32 * pitch) as u32, 1.0 / pitch);
+    let change = match effect {
+        VoiceEffect::None => "",
+        VoiceEffect::Robot => ",asplit[a][b];[a]afftfilt=real='hypot(re,im)*sin(0)':imag='hypot(re,im)*cos(0)':win_size=512:overlap=0.75,volume=1.1[r];[b]volume=0.35[n];[r][n]amix=2:normalize=0",
+        VoiceEffect::Radio => ",highpass=f=420,lowpass=f=3000,acompressor=ratio=6:threshold=0.1,volume=1.6",
+        VoiceEffect::Giant => ",aecho=0.8:0.7:60:0.25,bass=g=5",
+    };
+    let part = to.with_extension("part.wav");
+    let o = quiet(ffmpeg())
+        .args(["-y", "-loglevel", "error", "-i"])
+        .arg(from)
+        .args(["-filter_complex", &format!("{tune}{change},loudnorm=I=-17:TP=-1.5,aresample={rate}"), "-ac", "1"])
+        .arg(&part)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("could not run FFmpeg: {e}"))?;
+    if !o.status.success() {
+        return Err(String::from_utf8_lossy(&o.stderr).trim().to_owned());
+    }
+    std::fs::rename(part, to).map_err(|e| e.to_string())
+}
+
+/// How open the mouth is during a sound: a digit from 0 to 9 for each step.
+pub fn mouth(file: &Path) -> Result<String, String> {
+    const RATE: usize = 16000;
+    let o = quiet(ffmpeg()).args(["-loglevel", "error", "-i"]).arg(file).args(["-ac", "1", "-ar", "16000", "-f", "s16le", "-"]).stdin(Stdio::null()).output();
+    let o = o.map_err(|e| format!("could not run FFmpeg: {e}"))?;
+    if !o.status.success() {
+        return Err(String::from_utf8_lossy(&o.stderr).trim().to_owned());
+    }
+    let samples: Vec<f32> = o.stdout.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b) as f32 / 32768.0).collect();
+    let levels: Vec<f32> = samples.chunks(RATE / MOUTH_RATE as usize).map(|c| (c.iter().map(|s| s * s).sum::<f32>() / c.len() as f32).sqrt()).collect();
+    // Compared with the loud moments of the same sound, so that a quiet recording also moves it.
+    let mut sorted = levels.clone();
+    sorted.sort_by(f32::total_cmp);
+    let loud = sorted.get(sorted.len() * 9 / 10).copied().unwrap_or(0.0).max(0.01);
+    Ok(levels.iter().map(|l| char::from(b'0' + ((l / loud - 0.08).clamp(0.0, 1.0).powf(0.7) * 9.0).round() as u8)).collect())
 }
 
 /// Encodes frames as they arrive.

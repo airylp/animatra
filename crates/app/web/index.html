@@ -10,12 +10,13 @@
 <link rel="modulepreload" href="/viewer.js?v={{v}}">
 <script type="module" src="/app.js?v={{v}}" data-v="{{v}}"></script>
 </head>
-<body data-side="left">
+<body data-side="left" data-section="project">
 <header id="top"></header>
 <aside id="left"><nav class="tabs" role="tablist"></nav><div class="panel"></div></aside>
-<main id="stage"><canvas id="view"></canvas><div id="overlay"></div><p id="hint"></p></main>
+<main id="stage"><canvas id="view"></canvas><div id="overlay"></div><div id="pose"></div><p id="hint"></p></main>
 <aside id="right"><nav class="tabs" role="tablist"></nav><div class="panel"></div></aside>
 <footer id="timeline"></footer>
+<section id="home"></section>
 <div id="toast" role="status" aria-live="polite"></div>
 <dialog id="dialog"></dialog>
 </body>

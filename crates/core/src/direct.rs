@@ -134,7 +134,7 @@ pub fn direct(p: &mut Project) -> String {
             notes = actions.iter().filter(|s| mention(&words(s), &n).is_some()).map(|s| without_parentheses(s)).collect();
         }
         let notes = notes.join(" ");
-        p.characters.push(Character { design: design::propose(&n, &notes), id, name: n.clone(), notes, approved: false });
+        p.characters.push(Character { design: design::propose(&n, &notes), id, name: n.clone(), notes, approved: false, voice: None });
         proposed.push(n);
     }
 
@@ -221,7 +221,6 @@ pub fn direct(p: &mut Project) -> String {
                 kept += 1;
                 continue;
             }
-            let count = words(&text).len() as f32;
             let clip = if kind == LineKind::Action { clip_of(&text) } else { Clip::Idle };
             let mut moves = Vec::new();
             if let Some(w) = who.clone().filter(|_| kind == LineKind::Action) {
@@ -230,10 +229,7 @@ pub fn direct(p: &mut Project) -> String {
             }
             let mut shot = Shot {
                 id: format!("shot-{next_shot}"),
-                duration: match kind {
-                    LineKind::Dialogue => (count * 0.38 + 0.8).clamp(1.6, 12.0),
-                    LineKind::Action => (count * 0.3 + 0.8).clamp(2.4, 6.0),
-                },
+                duration: crate::voice::estimate(kind, &text),
                 kind,
                 character: who,
                 emotion: emotion_of(&hint, &text),
@@ -242,7 +238,6 @@ pub fn direct(p: &mut Project) -> String {
                 takes: vec![],
                 chosen: "take-1".into(),
             };
-            shot.duration = (shot.duration * 10.0).round() / 10.0;
             next_shot += 1;
             created += 1;
             shot.takes = shots::recommend(&shot, i, i + 1 == total && total > 1, cast.len().saturating_sub(1));

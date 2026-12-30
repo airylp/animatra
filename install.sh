@@ -210,6 +210,7 @@ terminar() { # terminar versión
     echo "RUTA_INSTALADA=$ruta"
     if [ "$OS" = "Darwin" ]; then programa="$ruta/Contents/MacOS/animatra"; else programa="$ruta"; fi
     revisar_ffmpeg
+    bajar_voces
     conectar_ia
     info "$(m 'Listo: abre Animatra desde el menú de aplicaciones.' 'Done: open Animatra from the applications menu.' 'Terminé : ouvrez Animatra depuis le menu des applications.')"
 }
@@ -228,6 +229,13 @@ revisar_ffmpeg() {
         $orden < /dev/tty || info "$(m 'No se pudo instalar FFmpeg.' 'FFmpeg could not be installed.' "FFmpeg n'a pas pu être installé.")"
     else
         info "$(m "Para exportar videos instala FFmpeg${orden:+: $orden}" "To export videos, install FFmpeg${orden:+: $orden}" "Pour exporter des vidéos, installez FFmpeg${orden:+ : $orden}")"
+    fi
+}
+
+# Generated voices, so that the characters speak. They can also be downloaded later.
+bajar_voces() {
+    if hay_terminal && [ -z "${ANIMATRA_DESTINO:-}" ] && pregunta "$(m '¿Descargar las voces de los personajes (135 MB)?' 'Download the voices of the characters (135 MB)?' 'Télécharger les voix des personnages (135 Mo) ?')"; then
+        ANIMATRA_LANG="$IDIOMA" "$programa" voices || info "$(m 'No se pudieron descargar; puedes hacerlo desde la aplicación.' 'They could not be downloaded; you can do it from the application.' "Le téléchargement a échoué ; vous pouvez le refaire depuis l'application.")"
     fi
 }
 

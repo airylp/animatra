@@ -177,6 +177,7 @@ fn attend_calls(mut s: NonSendMut<Studio>) {
     while let Ok(c) = s.calls.try_recv() {
         attend(&mut s.host, c);
     }
+    s.host.attend_voices();
     for m in s.host.log.drain(..) {
         s.ui.say(format!("AI · {m}"));
     }

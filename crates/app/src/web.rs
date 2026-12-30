@@ -22,6 +22,8 @@ use tiny_http::{Header, Method, Request, Response, ResponseBox, Server};
 const PAGE: &str = include_str!("../web/index.html");
 const STYLE: &str = include_str!("../web/style.css");
 const SCRIPT: &str = include_str!("../web/app.js");
+/// The same moment in the three styles, side by side.
+const STYLES: &[u8] = include_bytes!("../web/styles.webp");
 const VIEWER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/viewer.js.gz"));
 const WASM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/viewer_bg.wasm.gz"));
 
@@ -169,6 +171,7 @@ impl Site {
             }
             "/style.css" if get => file(STYLE.as_bytes(), "text/css; charset=utf-8", false),
             "/app.js" if get => file(SCRIPT.as_bytes(), "text/javascript; charset=utf-8", false),
+            "/styles.webp" if get => file(STYLES, "image/webp", false),
             "/viewer.js" if get => file(VIEWER, "text/javascript; charset=utf-8", true),
             "/viewer_bg.wasm" if get => file(WASM, "application/wasm", true),
             _ if !path.starts_with("/api/") => plain(404, "not found"),
@@ -236,6 +239,12 @@ impl Site {
                 let data = data.map_err(|e| e.to_string())?;
                 let n = data.len();
                 Ok(Response::new(200.into(), vec![header("Content-Type", "audio/wav"), header("Cache-Control", "no-store")], Cursor::new(data), Some(n), None).boxed())
+            }
+            (true, "voice") => {
+                let id = query.split('&').find_map(|q| q.strip_prefix("character=")).map(decode).unwrap_or_default();
+                let v = value(self.call("__say", json!({"character": id})))?;
+                let f = File::open(v.as_str().ok_or("there is no voice")?).map_err(|e| e.to_string())?;
+                Ok(Response::from_file(f).with_header(header("Content-Type", "audio/wav")).with_header(header("Cache-Control", "no-store")).boxed())
             }
             (true, "video") => {
                 let v = value(self.call("__exported", json!({})))?;

@@ -8,8 +8,8 @@ Claude can do any of those steps in the same project while you watch, and you ca
 
 ![Animatra](docs/screenshot.png)
 
-> **Preview (v0.1).** It makes complete short films, but voices have to be recorded: synthetic voices
-> arrive in v0.3. See the [roadmap](docs/SPECIFICATION.md#roadmap).
+> **Preview (v0.1).** It already makes complete short films with voices, but many things will change. See the
+> [roadmap](docs/SPECIFICATION.md#roadmap).
 
 ## Install
 
@@ -61,6 +61,11 @@ It prints a private link. Open it to write, edit, compare cameras, play the film
 computer or, with `--listen`, from another one or a phone. It shares the project with the window and with
 your assistant. See **[Animatra in the browser](docs/WEB.md)**.
 
+## Voices
+
+Characters speak by themselves, with voices generated on your computer in English, Spanish and French, and
+their mouths follow the sound. See **[Voices](docs/VOICES.md)**.
+
 ## Your first film
 
 1. Open the **Script** tab and press **Example**, or [write your own](docs/SCRIPT.md).
@@ -68,7 +73,7 @@ your assistant. See **[Animatra in the browser](docs/WEB.md)**.
    ones you like to your library to use them in other films.
 3. Move along the timeline. In each shot, turn on **See all** to compare the cameras and click the best one.
 4. Pick a style: cartoon, anime or stop motion.
-5. Add voices and music, then **Export video**. You get an `.mp4` and an `.srt` with subtitles.
+5. Listen to the voices, add music, then **Export video**. You get an `.mp4` and an `.srt` with subtitles.
 
 Space plays and pauses, the arrow keys move one frame, and Ctrl/⌘+Z undoes.
 

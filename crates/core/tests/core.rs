@@ -183,3 +183,42 @@ fn who_stays_seated_does_not_stand_up_at_each_cut() {
         assert!(lift(p.shot_start(shot).unwrap() + 0.01) < -0.2, "{shot}");
     }
 }
+
+#[test]
+fn generated_voices_follow_the_script() {
+    use std::collections::HashMap;
+    let mut e = Editor::new(Project::default());
+    e.run(Command::WriteScript { script: "INT. SALA - NOCHE\n\nMichi (un gato) saluda a Tuercas (un robot).\n\nMICHI\n¿Hola? ¿Estás dormido?\n\nTUERCAS\nSin energía.".into() }).unwrap();
+    let voices: Vec<Voice> = e.project().characters.iter().map(|c| c.voice.clone().unwrap()).collect();
+    assert!(voices[0].speaker <= 5 && voices[1].speaker > 5 && voices[1].effect == VoiceEffect::Robot);
+    let make = |p: &Project| -> HashMap<String, (String, String)> { voice::lines(p, "x").into_iter().map(|w| (w.key, ("a.wav".into(), "09".repeat(30)))).collect() };
+    let lines = voice::lines(e.project(), "x");
+    assert_eq!((lines.len(), lines[0].lang), (2, "es"));
+
+    let (undo, ready) = (e.can_undo(), make(e.project()));
+    assert!(e.amend(|p| voice::settle(p, &lines, &ready, false)));
+    let shot = lines[0].shot.clone();
+    // 3 s of sound, plus the silences around it.
+    assert_eq!((e.project().shot(&shot).unwrap().duration, e.can_undo()), (3.5, undo));
+    assert!(voice::mouth(e.project(), &shot, 0.2).unwrap() > 0.99);
+    assert!(!e.amend(|p| voice::settle(p, &lines, &ready, false)));
+    assert!(e.run(Command::RemoveAudio { audio: format!("voice-{shot}") }).is_err());
+
+    // A chosen duration is respected; another voice is another line.
+    e.run(Command::UpdateShot { shot: shot.clone(), duration: Some(6.0), emotion: None }).unwrap();
+    e.run(Command::UpdateCharacter { character: "michi".into(), name: None, approved: None, design: None, voice: Some(serde_json::json!({"pitch": 0.9})) }).unwrap();
+    let (again, ready) = (voice::lines(e.project(), "x"), make(e.project()));
+    assert!(again[0].key != lines[0].key && again[1].key == lines[1].key);
+    e.amend(|p| voice::settle(p, &again, &ready, false));
+    assert_eq!((e.project().shot(&shot).unwrap().duration, e.project().audio.len()), (6.0, 2));
+
+    // A recorded voice takes the place of the generated one.
+    e.run(Command::AddAudio { path: "me.wav".into(), shot: Some(shot.clone()), start: 0.0, gain: None, voice: true, mouth: "5".into() }).unwrap();
+    let rest = voice::lines(e.project(), "x");
+    e.amend(|p| voice::settle(p, &rest, &ready, false));
+    assert_eq!(e.project().audio.iter().filter(|a| a.shot.as_ref() == Some(&shot)).count(), 1);
+    e.run(Command::SetVoices { on: false }).unwrap();
+    e.amend(|p| voice::settle(p, &[], &ready, false));
+    assert_eq!(e.project().audio.len(), 1);
+    assert_eq!((text::language("The cat walks to the park."), text::language("Le chat marche dans la rue avec une fille.")), ("en", "fr"));
+}

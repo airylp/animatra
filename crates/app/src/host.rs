@@ -4,6 +4,7 @@
 use animatra_ai::{Content, Reply, paths, tools};
 use animatra_core::{Author, Command, Editor, Project, eval, library::Library, shots};
 use animatra_media as media;
+use crate::voices::Install;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -50,18 +51,19 @@ pub struct Host {
     pub epoch: u64,
     /// The current call comes from a person in the web page, not from an assistant.
     by_user: bool,
+    pub voices: crate::voices::Voices,
 }
 
 pub fn library() -> Library {
     Library::new(paths::library())
 }
 
-fn temp(ext: &str) -> PathBuf {
+pub fn temp(ext: &str) -> PathBuf {
     static N: AtomicU64 = AtomicU64::new(0);
     std::env::temp_dir().join(format!("animatra-{}-{}.{ext}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)))
 }
 
-fn this_program() -> Result<std::process::Command, String> {
+pub fn this_program() -> Result<std::process::Command, String> {
     Ok(media::quiet(std::env::current_exe().map_err(|e| e.to_string())?))
 }
 
@@ -129,12 +131,14 @@ impl Host {
         if old != dir && !old.as_os_str().is_empty() {
             for a in &self.project().audio {
                 let (from, to) = (old.join(&a.path), dir.join(&a.path));
-                if Path::new(&a.path).is_relative() && !to.exists() {
+                // A generated line that is missing will be made again.
+                if Path::new(&a.path).is_relative() && !to.exists() && (a.speech.is_none() || from.exists()) {
                     fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
                     fs::copy(&from, &to).map_err(|e| format!("{}: {e}", from.display()))?;
                 }
             }
         }
+        self.bring_voices(&dir);
         // Written aside and renamed: a failure never leaves half a project.
         let part = path.with_extension("animatra.part");
         fs::write(&part, self.project().to_json()).and_then(|_| fs::rename(&part, &path)).map_err(|e| e.to_string())?;
@@ -217,7 +221,11 @@ impl Host {
         if tools::EDITS.contains(&tool) {
             args["command"] = tool.into();
             if tool == "add_audio" {
-                args["path"] = self.bring_audio(args["path"].as_str().unwrap_or_default())?.into();
+                let path = self.bring_audio(args["path"].as_str().unwrap_or_default())?;
+                if args["voice"] == true {
+                    args["mouth"] = media::mouth(&self.base().join(&path))?.into();
+                }
+                args["path"] = path.into();
             }
             let group = args.as_object_mut().and_then(|a| a.remove("group"));
             if tool == "add_take" && !self.by_user {
@@ -351,6 +359,11 @@ impl Host {
                         Export::Failed(e) => json!({"failed": e}),
                     },
                 });
+                let install = self.voices.install.lock().unwrap().clone();
+                v["voices"] = json!({
+                    "installed": crate::voices::installed(), "available": animatra_voice::available(), "busy": self.voices.busy(), "error": self.voices.error,
+                    "installing": if let Install::Running(x) = &install { Some(x) } else { None }, "failed": if let Install::Failed(e) = &install { Some(e) } else { None },
+                });
                 if args["version"] != version.as_str() {
                     v["project"] = serde_json::from_str(&self.project().to_json()).unwrap();
                 }
@@ -358,6 +371,13 @@ impl Host {
             }
             "snapshot" => json(json!({"project": self.project().to_json(), "base": self.base()})),
             "projects" => json(self.projects().iter().map(|p| json!({"path": p, "name": p.file_stem().map(|n| n.to_string_lossy())})).collect()),
+            "files" => {
+                let videos = if self.path.is_some() { self.base() } else { paths::projects() };
+                let mut names = vec![file_name(&self.project().title)];
+                names.extend(self.path.as_ref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().into_owned()).filter(|n| *n != names[0]));
+                let last = if let Export::Done(p) = &*self.export.lock().unwrap() { Some(p.clone()) } else { None };
+                json(crate::files::report(self.project(), self.path.as_deref(), &videos, &names, last.as_deref()))
+            }
             "new" | "open" if self.editor.dirty() && !discard => Err("unsaved".into()),
             "new" => {
                 self.new_project(args["title"].as_str().unwrap_or("Untitled"));
@@ -388,6 +408,17 @@ impl Host {
                 };
                 let p = self.save(path)?;
                 json(json!(p))
+            }
+            "install_voices" => {
+                self.voices.start_install();
+                json(Value::Null)
+            }
+            "say" => {
+                let w = crate::voices::sample(self, args["character"].as_str().unwrap_or_default())?;
+                Ok(Outcome::Later(Box::new(move || {
+                    crate::voices::make(std::slice::from_ref(&w))?;
+                    Ok(vec![Content::text(serde_json::json!(crate::voices::file(&w)).to_string())])
+                })))
             }
             "audio" => {
                 let from = PathBuf::from(args["path"].as_str().ok_or("which file?")?);
@@ -438,6 +469,13 @@ impl Host {
         let p = self.project();
         // Through text, so that 0.9 does not become 0.8999999761581421.
         let mut v: Value = serde_json::from_str(&p.to_json()).unwrap();
+        // The user can hear them only if they are installed; the technical details are left out.
+        v["voices_installed"] = crate::voices::installed().into();
+        for a in v["audio"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+            a.remove("mouth");
+            let made = a.remove("speech").is_some();
+            a.insert("generated".into(), made.into());
+        }
         v["duration"] = ((p.duration() as f64 * 10.0).round() / 10.0).into();
         v["file"] = json!(self.path);
         v["unsaved_changes"] = self.editor.dirty().into();

@@ -38,6 +38,8 @@ pub fn label(l: Lang, key: &str) -> &str {
         "day" => e("Day", "Día", "Jour"),
         "sunset" => e("Sunset", "Atardecer", "Coucher de soleil"),
         "night" => e("Night", "Noche", "Nuit"),
+        "radio" => e("Radio", "Radio", "Radio"),
+        "giant" => e("Giant", "Gigante", "Géant"),
         "neutral" => e("Neutral", "Neutral", "Neutre"),
         "happy" => e("Happy", "Feliz", "Heureux"),
         "sad" => e("Sad", "Triste", "Triste"),
@@ -77,7 +79,7 @@ pub fn options() -> Value {
     json!({
         "style": list(Style::ALL, Style::key), "species": list(Species::ALL, Species::key), "hair": list(Hair::ALL, Hair::key),
         "outfit": list(Outfit::ALL, Outfit::key), "accessory": list(Accessory::ALL, Accessory::key), "place": list(Place::ALL, Place::key),
-        "time": list(DayTime::ALL, DayTime::key), "emotion": list(Emotion::ALL, Emotion::key), "clip": list(Clip::ALL, Clip::key),
+        "effect": list(VoiceEffect::ALL, VoiceEffect::key), "time": list(DayTime::ALL, DayTime::key), "emotion": list(Emotion::ALL, Emotion::key), "clip": list(Clip::ALL, Clip::key),
         "framing": list(Framing::ALL, Framing::key), "angle": list(Angle::ALL, Angle::key), "relation": list(Relation::ALL, Relation::key),
         "movement": list(Movement::ALL, Movement::key),
     })

@@ -28,7 +28,7 @@ fn encodes_a_video_with_sound_in_its_place() {
     assert!(ok.success());
     let mut e = film();
     let shot = e.project().scenes[0].shots[1].id.clone();
-    e.run(Command::AddAudio { path: "beep.wav".into(), shot: Some(shot), start: 0.0, gain: None }).unwrap();
+    e.run(Command::AddAudio { path: "beep.wav".into(), shot: Some(shot), start: 0.0, gain: None, voice: false, mouth: String::new() }).unwrap();
     let p = e.project();
     let out = dir.join("film.mp4");
     let mut enc = media::Encoder::start(p, &dir, &out, 320, 180).unwrap();
@@ -43,7 +43,7 @@ fn encodes_a_video_with_sound_in_its_place() {
     // Silence until the second shot, at 2.4 s.
     let end: f32 = info.split("silence_end: ").nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap();
     assert!((end - 2.4).abs() < 0.1, "{end}");
-    e.run(Command::AddAudio { path: "lost.wav".into(), shot: None, start: 0.0, gain: None }).unwrap();
+    e.run(Command::AddAudio { path: "lost.wav".into(), shot: None, start: 0.0, gain: None, voice: false, mouth: String::new() }).unwrap();
     assert!(media::Encoder::start(e.project(), &dir, &out, 320, 180).is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }

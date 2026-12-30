@@ -1,0 +1,16 @@
+[package]
+name = "animatra-voice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+libloading = "0.8"
+ureq = "3"
+bzip2 = "0.6"
+tar = { version = "0.4", default-features = false }
+sha2 = "0.10"

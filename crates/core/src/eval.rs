@@ -185,7 +185,7 @@ fn frame(p: &Project, scene_i: usize, shot_i: usize, local: f32, global: f32, ta
         let mine = shot.character.as_ref() == Some(who) || shot.kind == LineKind::Action && mv.is_some();
         express(&mut pose, if mine { shot.emotion } else { Emotion::Neutral });
         if speaker {
-            talk(&mut pose, at, shot.duration, clip, shot.emotion, seed);
+            talk(&mut pose, at, shot.duration, clip, shot.emotion, seed, crate::voice::mouth(p, &shot.id, at));
         }
         if looks_at.is_some() {
             // The head finishes the turn that the body leaves halfway.
@@ -315,15 +315,16 @@ fn express(p: &mut Pose, e: Emotion) {
     }
 }
 
-/// Placeholder for real lip sync: syllables at a natural pace, with short pauses.
-fn talk(p: &mut Pose, t: f32, duration: f32, clip: Clip, e: Emotion, seed: u32) {
-    if t > duration - 0.35 {
+/// The mouth follows the sound of the line (`level`). Without sound, it makes syllables at a
+/// natural pace, with short pauses.
+fn talk(p: &mut Pose, t: f32, duration: f32, clip: Clip, e: Emotion, seed: u32, level: Option<f32>) {
+    if t > duration - 0.35 && level.is_none_or(|l| l < 0.05) {
         p.mouth_open = 0.0;
         return;
     }
     let syllable = (t * 5.5 * PI).sin().abs();
     let phrase = 0.55 + 0.45 * (t * 2.3 + seed as f32 % 7.0).sin();
-    p.mouth_open = (syllable * phrase).clamp(0.05, 1.0);
+    p.mouth_open = level.unwrap_or_else(|| (syllable * phrase).clamp(0.05, 1.0));
     p.head[0] += (t * 2.1 * TAU / 2.0).sin() * 0.05;
     p.head[2] += (t * 0.7 * TAU).sin() * 0.05;
     if clip == Clip::Idle {

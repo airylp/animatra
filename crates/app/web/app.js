@@ -4,7 +4,8 @@
 const V = document.currentScript?.dataset.v ?? new URL(import.meta.url).searchParams.get("v");
 const $ = (s) => document.querySelector(s);
 const LANGS = [["en", "English"], ["es", "Español"], ["fr", "Français"]];
-const FORMATS = [["YouTube 1080p", 1920, 1080], ["YouTube 4K", 3840, 2160], ["Shorts", 1080, 1920], ["720p", 1280, 720]];
+const FORMATS = [["YouTube", 1920, 1080], ["YouTube 4K", 3840, 2160], ["Shorts", 1080, 1920], ["720p", 1280, 720]];
+const FPS = [12, 24, 30, 60];
 const AUDIO = ".wav,.mp3,.ogg,.m4a,.flac,.aac,.opus";
 
 let lang = Math.max(0, LANGS.findIndex(([k]) => k === (localStorage.lang ?? navigator.language.slice(0, 2))));
@@ -17,7 +18,13 @@ let time = 0;
 let playing = false;
 let multi = false;
 let character = null;
-const tab = { left: "script", right: "shot" };
+const SECTIONS = ["project", "edit", "characters"];
+let section = SECTIONS.includes(localStorage.section) ? localStorage.section : "project";
+const tab = { edit: { left: "script", right: "shot" }, characters: { left: "cast", right: "look" } };
+const pose = { emotion: "neutral", clip: "idle" }; // what the character does in its section
+let projects = null; // saved projects; null until they are read
+let disk = null;     // what the project takes on disk
+const folded = new Set(); // folders closed in that list
 let script = "";     // text being written
 let scriptBase = ""; // text of the project when it was last read
 let chat = { messages: [], busy: false };
@@ -140,14 +147,22 @@ async function read() {
   if (s.project) receive(s.project);
   if (!first && s.change[0] !== old.change[0] && s.change[1]) toast("AI · " + s.change[1]);
   if (!first && s.seek[0] !== old.seek[0]) {
+    go("edit");
     seek(s.seek[1]);
     if (s.seek[2]) play(true);
   }
   if (!first && s.export?.done && !old.export?.done) toast(t("Video ready", "Video listo", "Vidéo prête"));
   if (s.export?.failed && s.export.failed !== old.export?.failed) toast(s.export.failed, true);
-  const bar = (x) => [x.dirty, x.undo, x.redo, x.file, x.export?.progress != null || x.export].map((v) => JSON.stringify(v)).join();
-  if (s.project || bar(s) !== bar(old)) renderTop();
-  else if (s.export?.progress != null) $("#top progress").value = s.export.progress;
+  const bar = (x) => [x.dirty, x.undo, x.redo, x.file, x.export?.progress != null || x.export, x.voices].map((v) => JSON.stringify(v)).join();
+  if (s.project || bar(s) !== bar(old)) {
+    renderTop();
+    if (section === "project") { renderHome(); measure(); }
+    if (section === "characters" && JSON.stringify(s.voices) !== JSON.stringify(old.voices)) renderSide("right");
+  }
+  else if (s.export?.progress != null) {
+    $("#top progress").value = s.export.progress;
+    if (section === "project") measure(5000);
+  }
 }
 
 function receive(p) {
@@ -155,7 +170,7 @@ function receive(p) {
   if (script === scriptBase) script = p.script;
   scriptBase = p.script;
   time = Math.min(time, duration());
-  viewer?.set_project(JSON.stringify(p));
+  feed();
   mix = null;
   if (playing) play(true);
   render();
@@ -192,15 +207,60 @@ let clock = 0;
 async function loadViewer() {
   const m = await import("/viewer.js?v=" + V);
   await m.default({ module_or_path: "/viewer_bg.wasm?v=" + V });
-  if (project) m.set_project(JSON.stringify(project));
   viewer = m;
+  feed();
   m.start("#view");
   layout();
+}
+
+/** Gives the viewer what it draws: the film or, in the section of characters, one of them alone. */
+let portrait = null; // project with a single shot, made only to look at a character
+function feed() {
+  portrait = null;
+  if (!project || !viewer) return;
+  const c = section === "characters" && selected();
+  if (c) {
+    const take = (id, framing) => ({ id, framing, angle: "eye_level", relation: "single", movement: "fixed" });
+    const shot = { id: "portrait", duration: 4, kind: "action", character: c.id, text: "", emotion: pose.emotion, moves: [{ character: c.id, clip: pose.clip }], takes: [take("full", "full"), take("face", "close_up")], chosen: "full" };
+    portrait = { ...project, width: 1000, height: 1000, characters: [c], audio: [], scenes: [{ id: "portrait", heading: "", place: "park", time: "day", actors: [{ character: c.id, x: 0, z: 0, facing: 0 }], shots: [shot] }] };
+  }
+  viewer.set_project(JSON.stringify(portrait ?? project));
+}
+
+/** The full body and the face, side by side or one above the other. */
+function layoutPortrait() {
+  const stage = $("#stage").getBoundingClientRect();
+  const c = selected();
+  $("#hint").hidden = !!c && !!viewer;
+  $("#hint").textContent = c ? t("Loading…", "Cargando…", "Chargement…") : t("Characters are proposed from the script. You can also add them here.", "Los personajes se proponen a partir del guion. También puedes agregarlos aquí.", "Les personnages sont proposés à partir du scénario. Vous pouvez aussi en ajouter ici.");
+  $("#overlay").replaceChildren();
+  const high = stage.height - (c ? $("#pose").offsetHeight : 0);
+  if (!c || !stage.width || high < 20) return;
+  const side = Math.min((stage.width - 15) / 2, high - 10);
+  const [x, y] = [(stage.width - side * 2 - 5) / 2, (high - side) / 2];
+  views = JSON.stringify(["full", "face"].map((id, i) => [[(x + i * (side + 5)) / stage.width, y / stage.height, side / stage.width, side / stage.height], id]));
+  animate();
+}
+
+let posing = 0;
+function animate() {
+  cancelAnimationFrame(posing);
+  if (section !== "characters" || !viewer) return;
+  // A still character needs a single drawing.
+  const moving = pose.clip !== "idle";
+  viewer.show(moving ? (performance.now() / 1000) % 4 : 1, views);
+  if (moving) posing = requestAnimationFrame(animate);
+}
+
+function renderPose() {
+  if (!project) return;
+  put($("#pose"), () => section === "characters" && selected() ? ["clip", "emotion"].map((g) => pick(g, pose[g], (v) => { pose[g] = v; feed(); animate(); }, g === "clip" ? t("Action", "Acción", "Action") : t("Emotion", "Emoción", "Émotion"))) : []);
 }
 
 /** Places the cameras in the stage. */
 let views = "[]";
 function layout() {
+  if (section === "characters") return layoutPortrait();
   const stage = $("#stage").getBoundingClientRect();
   const c = project && current();
   $("#hint").hidden = !!c && !!viewer;
@@ -245,6 +305,7 @@ function seek(v) {
 
 /** The time has changed: the film, the playhead and, in another shot, the inspector. */
 function moved() {
+  if (section !== "edit") return;
   const c = project && current();
   if (c?.shot.id !== shownShot) {
     shownShot = c?.shot.id;
@@ -334,13 +395,28 @@ addEventListener("focusout", () => setTimeout(() => {
 }));
 
 function render() {
+  document.body.dataset.section = section;
   renderTop();
+  if (section === "project") return renderHome();
   renderSide("left");
-  renderTimeline();
+  renderPose();
+  if (section === "edit") renderTimeline();
   shownShot = current()?.shot.id;
   renderSide("right");
   layout();
   head();
+}
+
+/** Changes the section of the page. */
+function go(name) {
+  if (name === section) return;
+  if (playing) play(false);
+  document.activeElement?.blur();
+  late.clear();
+  localStorage.section = section = name;
+  if (name === "project") { projects = null; measure(); }
+  feed();
+  render();
 }
 
 function pick(group, value, onpick, label, k = group) {
@@ -348,30 +424,142 @@ function pick(group, value, onpick, label, k = group) {
     meta.options[group].map((o) => h("option", { value: o.key, selected: o.key === value, title: o.hint ?? "" }, o.names[lang])));
 }
 
+const number = (value, oninput, props = {}) => h("input", { type: "number", value: +value.toFixed(2), step: 0.1, oninput: (e) => { if (e.target.value !== "" && e.target.checkValidity()) oninput(+e.target.value); }, ...props });
+
 function renderTop() {
   if (!project) return;
   document.title = `${state.dirty ? "• " : ""}${project.title} — Animatra`;
   put($("#top"), () => {
     const ex = state.export;
-    const format = FORMATS.findIndex((f) => f[1] === project.width && f[2] === project.height);
+    const names = [t("Project", "Proyecto", "Projet"), t("Editing", "Edición", "Montage"), t("Characters", "Personajes", "Personnages")];
     return [
-      button(t("Projects", "Proyectos", "Projets"), projectsDialog, ".quiet"),
-      h("input#title", { type: "text", value: project.title, "aria-label": t("Title", "Título", "Titre"), oninput: (e) => drag("title", "set_title", { title: e.target.value }) }),
-      button(t("Save", "Guardar", "Enregistrer"), save, state.dirty ? "" : ".quiet"),
-      h("small#file", {}, state.file ? (state.dirty ? t("Unsaved changes", "Cambios sin guardar", "Modifications non enregistrées") : t("Saved", "Guardado", "Enregistré")) : ""),
+      h("nav#sections", { "aria-label": "Animatra" }, SECTIONS.map((k, i) => h("button", { type: "button", "aria-current": k === section ? "page" : null, "data-k": k, onclick: () => go(k) }, names[i]))),
+      h("span#file.grow", {}, h("b", {}, project.title), h("small", {}, state.dirty ? t("Unsaved changes", "Cambios sin guardar", "Modifications non enregistrées") : state.file ? t("Saved", "Guardado", "Enregistré") : "")),
       iconButton("undo", t("Undo", "Deshacer", "Annuler"), () => edit("undo", {}), { disabled: !state.undo, "data-k": "undo" }),
       iconButton("redo", t("Redo", "Rehacer", "Rétablir"), () => edit("redo", {}), { disabled: !state.redo, "data-k": "redo" }),
-      h("span.grow"),
-      pick("style", project.style, (style) => edit("set_style", { style }), t("Style", "Estilo", "Style")),
-      h("select", { "aria-label": t("Format", "Formato", "Format"), "data-k": "format", onchange: (e) => edit("set_format", { width: FORMATS[e.target.value][1], height: FORMATS[e.target.value][2], fps: project.fps }) },
-        format < 0 && h("option", { selected: true, disabled: true }, `${project.width}×${project.height}`),
-        FORMATS.map((f, i) => h("option", { value: i, selected: i === format }, f[0]))),
-      h("select", { "aria-label": t("Language", "Idioma", "Langue"), onchange: (e) => setLang(+e.target.value) }, LANGS.map(([, n], i) => h("option", { value: i, selected: i === lang }, n))),
+      button(t("Save", "Guardar", "Enregistrer"), save, state.dirty ? "" : ".quiet"),
       ex?.progress != null
         ? [h("progress", { value: ex.progress, "aria-label": t("Exporting", "Exportando", "Exportation") }), iconButton("close", t("Cancel", "Cancelar", "Annuler"), () => edit("__cancel_export", {}))]
-        : [ex?.done && button(t("Download video", "Descargar video", "Télécharger la vidéo"), () => (location.href = "/api/video")),
-          h("button.main", { type: "button", disabled: !duration(), onclick: () => edit("__export", {}) }, t("Export video", "Exportar video", "Exporter la vidéo"))],
+        : h("button.main", { type: "button", disabled: !duration(), onclick: () => edit("__export", {}) }, t("Export video", "Exportar video", "Exporter la vidéo")),
     ].flat();
+  });
+}
+
+// ---- project
+
+const card = (title, ...content) => h("section.card.stack", {}, h("h2", {}, title), content);
+
+/** Sounds of the whole film or of a shot, with their volume. */
+const soundRows = (list) => list.map((a) => h("div.row", {},
+  h("span.grow.cut", { title: a.path }, a.speech ? t("Generated voice", "Voz generada", "Voix générée") : a.path.split(/[\\/]/).pop()),
+  number(a.gain, (gain) => drag("gain" + a.id, "update_audio", { audio: a.id, gain }), { min: 0, max: 4, step: 0.05, title: t("Volume", "Volumen", "Volume"), "aria-label": t("Volume", "Volumen", "Volume") }),
+  !a.speech && iconButton("close", t("Remove", "Quitar", "Retirer"), () => edit("remove_audio", { audio: a.id }))));
+
+/** What to show while the voices are not on the computer; null once they are. */
+function installVoices() {
+  const v = state.voices;
+  if (v.installed) return null;
+  if (!v.available) return h("p.muted", {}, t("There are no voices for this system.", "No hay voces para este sistema.", "Aucune voix pour ce système."));
+  if (v.installing != null) return h("div.stack.tight", {}, h("small", {}, `${t("Downloading the voices…", "Descargando las voces…", "Téléchargement des voix…")} ${Math.round(v.installing * 100)} %`), h("progress.wide", { value: v.installing }));
+  return h("div.stack", {},
+    h("p.muted", {}, t("Your characters can speak: 10 voices in English, Spanish and French, made on your computer, free and without Internet.", "Tus personajes pueden hablar: 10 voces en español, inglés y francés, hechas en tu equipo, gratis y sin internet.", "Vos personnages peuvent parler : 10 voix en français, anglais et espagnol, créées sur votre ordinateur, gratuites et sans Internet.")),
+    v.failed && h("p.error", {}, v.failed),
+    button(t("Download the voices (135 MB)", "Descargar las voces (135 MB)", "Télécharger les voix (135 Mo)"), () => edit("__install_voices", {}), ".main"));
+}
+
+function voiceStatus() {
+  if (state.voices.error) return state.voices.error;
+  if (state.voices.busy) return t("Recording the lines…", "Grabando los diálogos…", "Enregistrement des répliques…");
+  const n = project.audio.filter((a) => a.speech).length;
+  return n ? `${n} ${t("lines with a voice", "diálogos con voz", "répliques avec voix")}` : t("The lines of the script get their voice by themselves.", "Los diálogos del guion reciben su voz solos.", "Les répliques du scénario reçoivent leur voix automatiquement.");
+}
+
+const size = (n) => {
+  const [v, unit] = n < 1000 ? [n, "B"] : n < 1e6 ? [n / 1e3, "KB"] : n < 1e9 ? [n / 1e6, "MB"] : [n / 1e9, "GB"];
+  return `${v.toLocaleString(LANGS[lang][0], { maximumFractionDigits: v < 100 && unit !== "B" ? 1 : 0 })} ${unit}`;
+};
+
+let measuring = null;
+/** Reads again what the project takes on disk, after a pause so as not to follow every change. */
+function measure(wait = 300) {
+  measuring ??= setTimeout(async () => {
+    try {
+      const d = await call("__files");
+      if (JSON.stringify(d) !== JSON.stringify(disk)) {
+        disk = d;
+        if (section === "project") renderHome();
+      }
+    } catch { /* The next change tries again. */ }
+    measuring = null;
+  }, wait);
+}
+
+function diskCard() {
+  if (!disk) return null;
+  const kinds = {
+    project: t("Project", "Proyecto", "Projet"), video: "Video", subtitles: t("Subtitles", "Subtítulos", "Sous-titres"),
+    partial: t("Unfinished video", "Video sin terminar", "Vidéo inachevée"), voice: t("Voice", "Voz", "Voix"), sound: t("Sound", "Sonido", "Son"),
+  };
+  const row = (f) => h("li.row", {},
+    h("span.grow", {}, h("span.cut", { title: f.name }, f.text || f.name),
+      h("small.cut", {}, [kinds[f.kind], f.text && f.name].filter(Boolean).join(" · "), f.unused && h("span.warn", {}, " · ", t("Not in use", "Sin usar", "Inutilisé")))),
+    f.bytes == null ? h("span.error", {}, t("Missing", "Falta", "Manquant")) : h("span.size", {}, size(f.bytes)));
+  return card(t("Disk space", "Espacio en disco", "Espace disque"),
+    h("div.row", {}, h("span.grow.muted", {}, disk.saved ? t("This project", "Este proyecto", "Ce projet") : t("Not saved yet: only its sounds and videos take space.", "Todavía sin guardar: solo ocupan espacio sus sonidos y videos.", "Pas encore enregistré : seuls ses sons et vidéos prennent de la place.")), h("b.total", {}, size(disk.bytes))),
+    disk.folders.map((d) => h("details.folder", { open: !folded.has(d.name), ontoggle: (e) => folded[e.target.open ? "delete" : "add"](d.name) },
+      h("summary", { "data-k": "folder " + d.name }, h("span.grow.cut", { title: d.name }, d.main ? t("Project folder", "Carpeta del proyecto", "Dossier du projet") : d.name),
+        h("small", {}, `${d.files.length} ${d.files.length === 1 ? t("file", "archivo", "fichier") : t("files", "archivos", "fichiers")}`), h("span.size", {}, size(d.bytes))),
+      d.main && h("small.where", {}, d.name),
+      h("ul", {}, d.files.map(row)))));
+}
+
+function renderHome() {
+  if (!project) return;
+  if (!projects) {
+    projects = [];
+    call("__projects").then((l) => { projects = l; if (section === "project") renderHome(); }, (e) => toast(e.message, true));
+  }
+  put($("#home"), () => {
+    const format = (w, hh, fps) => edit("set_format", { width: w, height: hh, fps });
+    const known = FORMATS.some((f) => f[1] === project.width && f[2] === project.height);
+    const sizes = [...FORMATS, ...(known ? [] : [[t("Custom", "Personalizado", "Personnalisé"), project.width, project.height]])];
+    const total = Math.round(duration());
+    const facts = [
+      [t("Duration", "Duración", "Durée"), `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`],
+      [t("Scenes", "Escenas", "Scènes"), project.scenes.length], [t("Shots", "Tomas", "Plans"), shots().length],
+      [t("Characters", "Personajes", "Personnages"), project.characters.length],
+    ];
+    const speeds = FPS.includes(project.fps) ? FPS : [project.fps, ...FPS];
+    const music = project.audio.filter((a) => !a.shot);
+    return [h("div.stack", {},
+      card(t("Film", "Corto", "Film"),
+        h("label.stack.tight", {}, h("small", {}, t("Title", "Título", "Titre")), h("input#title", { type: "text", value: project.title, oninput: (e) => drag("title", "set_title", { title: e.target.value }) })),
+        h("dl.facts", {}, facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))))),
+      card(t("Style", "Estilo", "Style"),
+        h("div.styles", { role: "group", "aria-label": t("Style", "Estilo", "Style") }, meta.options.style.map((o, i) => h("button", { type: "button", "aria-pressed": o.key === project.style, "data-k": o.key, onclick: () => edit("set_style", { style: o.key }) },
+          h("i", { style: { backgroundPositionX: ["cartoon", "anime", "stop_motion"].indexOf(o.key) * 50 + "%" } }), o.names[lang])))),
+      card(t("Video size", "Tamaño del video", "Taille de la vidéo"),
+        h("div.sizes", { role: "group", "aria-label": t("Video size", "Tamaño del video", "Taille de la vidéo") }, sizes.map(([n, w, hh]) => h("button", { type: "button", "aria-pressed": w === project.width && hh === project.height, "data-k": `${w}x${hh}`, onclick: () => format(w, hh, project.fps) },
+          h("i", { style: { aspectRatio: `${w} / ${hh}` } }), n, h("small", {}, `${w} × ${hh}`)))),
+        h("label.row", {}, h("span.grow", {}, t("Frames per second", "Cuadros por segundo", "Images par seconde")),
+          h("select.short", { "data-k": "fps", onchange: (e) => format(project.width, project.height, +e.target.value) }, speeds.map((f) => h("option", { value: f, selected: f === project.fps }, f))))),
+      diskCard()),
+    h("div.stack", {},
+      card(t("Projects", "Proyectos", "Projets"),
+        projects.length ? h("div.list", {}, projects.map((p) => button(p.name, () => leave("__open", { path: p.path })))) : h("p.muted", {}, t("No saved projects yet.", "Todavía no hay proyectos guardados.", "Aucun projet enregistré.")),
+        button(t("New project", "Proyecto nuevo", "Nouveau projet"), () => leave("__new", { title: t("Untitled", "Sin título", "Sans titre") }))),
+      card(t("Voices", "Voces", "Voix"),
+        installVoices() ?? [
+          h("label.row", {}, h("span.grow", {}, t("Generated voices", "Voces generadas", "Voix générées")), h("input", { type: "checkbox", checked: project.voices, "data-k": "voices", onchange: (e) => edit("set_voices", { on: e.target.checked }) })),
+          h("p.muted", {}, voiceStatus())]),
+      card(t("Music", "Música", "Musique"),
+        music.length ? soundRows(music) : h("p.muted", {}, t("It plays during the whole film.", "Suena durante todo el corto.", "Elle accompagne tout le film.")),
+        button(t("Add music", "Agregar música", "Ajouter une musique"), () => upload(null, 0.25))),
+      state.export?.done && card("Video", h("p.muted.cut", {}, state.export.done), project.audio.some((a) => a.speech) && h("p.muted", {}, t("When you publish it, say in the description that the voices are AI-generated: their license asks for it.", "Al publicarlo, indica en la descripción que las voces son generadas por IA: su licencia lo pide.", "En le publiant, indiquez dans la description que les voix sont générées par IA : leur licence le demande.")), button(t("Download video", "Descargar video", "Télécharger la vidéo"), () => (location.href = "/api/video"), ".main")),
+      card("Animatra",
+        h("label.row", {}, h("span.grow", {}, t("Language", "Idioma", "Langue")),
+          h("select.short", { onchange: (e) => setLang(+e.target.value) }, LANGS.map(([, n], i) => h("option", { value: i, selected: i === lang }, n)))),
+        button(t("Connect AI", "Conectar IA", "Connecter une IA"), connectDialog)))];
   });
 }
 
@@ -385,21 +573,28 @@ function setLang(i) {
 }
 
 const TABS = {
-  left: () => [["script", t("Script", "Guion", "Scénario"), scriptPanel], ["characters", t("Characters", "Personajes", "Personnages"), charactersPanel], ["library", t("Library", "Biblioteca", "Bibliothèque"), libraryPanel]],
-  right: () => [["shot", t("Shot", "Toma", "Plan"), shotPanel], ["assistant", t("Assistant", "Asistente", "Assistant"), assistantPanel]],
+  edit: {
+    left: () => [["script", t("Script", "Guion", "Scénario"), scriptPanel]],
+    right: () => [["shot", t("Shot", "Toma", "Plan"), shotPanel], ["assistant", t("Assistant", "Asistente", "Assistant"), assistantPanel]],
+  },
+  characters: {
+    left: () => [["cast", t("Characters", "Personajes", "Personnages"), castPanel], ["library", t("Library", "Biblioteca", "Bibliothèque"), libraryPanel]],
+    right: () => [["look", t("Look", "Aspecto", "Apparence"), lookPanel], ["assistant", t("Improve with AI", "Mejorar con IA", "Améliorer avec l'IA"), assistantPanel]],
+  },
 };
+const shown = (side) => tab[section]?.[side];
 
 function renderSide(side) {
-  if (!project) return;
-  const all = TABS[side]();
+  if (!project || !TABS[section]) return;
+  const all = TABS[section][side]();
   const choose = (k) => {
-    tab[side] = k;
+    tab[section][side] = k;
     document.body.dataset.side = side;
     late.delete($(`#${side} .panel`));
     renderSide(side);
   };
-  $(`#${side} .tabs`).replaceChildren(...all.map(([k, text]) => h("button", { type: "button", role: "tab", "aria-selected": k === tab[side], onclick: () => choose(k) }, text)));
-  put($(`#${side} .panel`), all.find(([k]) => k === tab[side])[2]);
+  $(`#${side} .tabs`).replaceChildren(...all.map(([k, text]) => h("button", { type: "button", role: "tab", "aria-selected": k === shown(side), onclick: () => choose(k) }, text)));
+  put($(`#${side} .panel`), all.find(([k]) => k === shown(side))[2]);
 }
 
 // ---- script
@@ -432,17 +627,66 @@ function scriptPanel() {
 
 // ---- characters
 
-function charactersPanel() {
-  if (!project.characters.length) return h("p.muted", {}, t("Characters are proposed from the script.", "Los personajes se proponen a partir del guion.", "Les personnages sont proposés à partir du scénario."));
-  const c = person(character) ?? project.characters[0];
-  character = c.id;
+const selected = () => project && (person(character) ?? project.characters[0]);
+const swatch = (d) => h("span.swatch", {}, ["hair_color", "skin", "top_color"].map((k) => h("i", { style: { background: d[k] } })));
+
+function choose(id) {
+  character = id;
+  feed();
+  render();
+}
+
+function castPanel() {
+  const now = selected();
+  const count = (id) => shots().filter(({ scene }) => scene.actors.some((a) => a.character === id)).length;
+  const field = (text, long) => h(long ? "textarea" : "input", { ...(long ? { rows: 3 } : { type: "text" }), placeholder: text, "aria-label": text });
+  const who = field(t("Name", "Nombre", "Nom"));
+  const about = field(t("What is this character like? A tall girl with red hair and glasses…", "¿Cómo es? Una niña alta de pelo rojo y lentes…", "Comment est ce personnage ? Une grande fille aux cheveux roux, avec des lunettes…"), true);
+  const add = async () => {
+    if (!who.value.trim()) return who.focus();
+    const before = new Set(project.characters.map((c) => c.id));
+    const args = { name: who.value.trim(), description: about.value.trim() };
+    document.activeElement?.blur();
+    if (!(await edit("add_character", args))) return;
+    choose(project.characters.find((c) => !before.has(c.id))?.id ?? character);
+  };
+  return h("div.stack", {},
+    h("div", {}, project.characters.map((c) => h("button.person", { type: "button", "aria-pressed": c === now, "data-k": c.id, onclick: () => choose(c.id) },
+      swatch(c.design),
+      h("span.grow", {}, h("b.cut", {}, c.name), h("small", {}, `${name("species", c.design.species)} · ${count(c.id)} ${t("shots", "tomas", "plans")}`)),
+      c.approved ? h("small.good", { title: t("Approved", "Aprobado", "Approuvé") }, "✓") : h("small.warn", {}, t("Proposal", "Propuesta", "Proposition"))))),
+    h("details", { open: !project.characters.length }, h("summary", {}, t("Add a character", "Agregar un personaje", "Ajouter un personnage")),
+      h("div.stack", {}, who, about, button(t("Add", "Agregar", "Ajouter"), add, ".main"))));
+}
+
+const voice = new Audio();
+/** Plays a line with the voice of a character. */
+async function listen(id, b) {
+  b.disabled = true;
+  try {
+    const r = await fetch("/api/voice?character=" + encodeURIComponent(id));
+    if (r.headers.get("Content-Type") !== "audio/wav") throw new Error((await r.json()).Err);
+    URL.revokeObjectURL(voice.src);
+    voice.src = URL.createObjectURL(await r.blob());
+    await voice.play();
+  } catch (e) {
+    toast(e.message, true);
+  }
+  b.disabled = false;
+}
+
+function lookPanel() {
+  const c = selected();
+  if (!c) return h("p.muted", {}, t("Characters are proposed from the script.", "Los personajes se proponen a partir del guion.", "Les personnages sont proposés à partir du scénario."));
   const set = (field, value) => edit("update_character", { character: c.id, design: { [field]: value } });
   const slide = (field, value) => drag(c.id + field, "update_character", { character: c.id, design: { [field]: value } });
   const choice = (text, group) => [h("span", {}, text), pick(group, c.design[group], (v) => set(group, v), text)];
   const size = (text, field, min, max) => [h("span", {}, text), h("input", { type: "range", min, max, step: 0.01, value: c.design[field], "aria-label": text, oninput: (e) => slide(field, +e.target.value) })];
+  const say = (field, value) => edit("update_character", { character: c.id, voice: { [field]: value } });
+  const tone = (text, field) => [h("span", {}, text), h("input", { type: "range", min: 0.6, max: 1.6, step: 0.05, value: c.voice[field], "aria-label": text, oninput: (e) => drag(c.id + field, "update_character", { character: c.id, voice: { [field]: +e.target.value } }) })];
   const color = (text, field) => h("label", {}, h("input", { type: "color", value: c.design[field], oninput: (e) => slide(field, e.target.value) }), text);
   return h("div.stack", {},
-    h("div.chips", {}, project.characters.map((x) => h("button", { type: "button", "aria-pressed": x.id === c.id, "data-k": x.id, onclick: () => { character = x.id; renderSide("left"); } }, (x.approved ? "✓ " : "") + x.name))),
+    h("input.name", { type: "text", value: c.name, "aria-label": t("Name", "Nombre", "Nom"), oninput: (e) => e.target.value.trim() && drag(c.id + "name", "update_character", { character: c.id, name: e.target.value.trim() }) }),
     !c.approved && h("div.notice", {}, t("Proposal", "Propuesta", "Proposition"), button(t("Approve", "Aprobar", "Approuver"), () => edit("update_character", { character: c.id, approved: true }))),
     c.notes && h("p.muted", {}, c.notes),
     h("div.fields", {},
@@ -458,23 +702,34 @@ function charactersPanel() {
       color(t("Eyes", "Ojos", "Yeux"), "eye_color"), color(t("Top", "Arriba", "Haut"), "top_color"),
       color(t("Bottom", "Abajo", "Bas"), "bottom_color"), color(t("Shoes", "Zapatos", "Chaussures"), "shoe_color"),
       color(t("Accessory", "Accesorio", "Accessoire"), "accessory_color")),
+    h("div.row", {}, h("h2.grow", {}, t("Voice", "Voz", "Voix")),
+      state.voices.installed && h("button#listen", { type: "button", onclick: (e) => listen(c.id, e.currentTarget) }, icon("play"), t("Listen", "Escuchar", "Écouter"))),
+    installVoices(),
+    h("div.fields", {},
+      h("span", {}, t("Speaker", "Persona", "Timbre")),
+      h("select", { "data-k": "speaker", "aria-label": t("Voice", "Voz", "Voix"), onchange: (e) => say("speaker", +e.target.value) }, Array.from({ length: 10 }, (_, i) => h("option", { value: i + 1, selected: c.voice.speaker === i + 1 }, `${i < 5 ? t("Female", "Femenina", "Féminine") : t("Male", "Masculina", "Masculine")} ${(i % 5) + 1}`))),
+      tone(t("Pitch", "Tono", "Hauteur"), "pitch"), tone(t("Speed", "Velocidad", "Vitesse"), "speed"),
+      h("span", {}, t("Effect", "Efecto", "Effet")), pick("effect", c.voice.effect, (v) => say("effect", v), t("Effect", "Efecto", "Effet"))),
     button(t("Save to my library", "Guardar en mi biblioteca", "Enregistrer dans ma bibliothèque"), async () => {
       if (await edit("library_save", { character: c.id })) toast(c.name + " ✓");
       library = null;
-    }));
+    }),
+    button(t("Delete character", "Borrar personaje", "Supprimer le personnage"), async () => {
+      if (await edit("remove_character", { character: c.id })) toast(t(`${c.name} deleted. You can undo it.`, `${c.name} se borró. Puedes deshacerlo.`, `${c.name} supprimé. Vous pouvez annuler.`));
+    }, ".quiet.bad"));
 }
 
 // ---- library
 
 function libraryPanel() {
   if (!library) {
-    call("library_list").then((r) => { library = r.startsWith("[") ? JSON.parse(r) : []; if (tab.left === "library") renderSide("left"); }, (e) => toast(e.message, true));
+    call("library_list").then((r) => { library = r.startsWith("[") ? JSON.parse(r) : []; if (shown("left") === "library") renderSide("left"); }, (e) => toast(e.message, true));
     return h("p.muted", {}, "…");
   }
   if (!library.length) return h("p.muted", {}, t("Save here the characters you want to use in other films.", "Guarda aquí los personajes que quieras usar en otros cortos.", "Enregistrez ici les personnages à réutiliser dans d'autres films."));
-  const target = person(character);
+  const target = selected();
   return library.map((c) => h("div.person", {},
-    h("span.swatch", {}, ["hair_color", "skin", "top_color"].map((k) => h("i", { style: { background: c.design[k] } }))),
+    swatch(c.design),
     h("span.grow", {}, c.name),
     button(t("Add", "Agregar", "Ajouter"), () => edit("library_use", { id: c.id })),
     target && h("button.quiet", { type: "button", title: t("Give this look to the character", "Dar este aspecto al personaje", "Donner cette apparence au personnage"), onclick: () => edit("library_use", { id: c.id, replace: target.id }) }, "→ " + target.name)));
@@ -488,7 +743,6 @@ function shotPanel() {
   const { scene, shot } = c;
   const id = shot.id;
   const now = chosen(shot);
-  const number = (value, oninput, props = {}) => h("input", { type: "number", value: +value.toFixed(2), step: 0.1, oninput: (e) => { if (e.target.value !== "" && e.target.checkValidity()) oninput(+e.target.value); }, ...props });
 
   const acting = scene.actors.map((a) => {
     const m = shot.moves.find((x) => x.character === a.character);
@@ -519,11 +773,6 @@ function shotPanel() {
         shot.takes.length > 1 && iconButton("close", t("Delete this camera", "Borrar esta cámara", "Supprimer cette caméra"), () => edit("remove_take", { shot: id, take_id: k.id }))));
   });
 
-  const sounds = project.audio.filter((a) => !a.shot || a.shot === id).map((a) => h("div.row", {},
-    h("span.grow", { title: a.path, style: { overflow: "hidden", textOverflow: "ellipsis" } }, a.path.split(/[\\/]/).pop()),
-    number(a.gain, (gain) => drag("gain" + a.id, "update_audio", { audio: a.id, gain }), { min: 0, max: 4, step: 0.05, title: t("Volume", "Volumen", "Volume"), "aria-label": t("Volume", "Volumen", "Volume") }),
-    iconButton("close", t("Remove", "Quitar", "Retirer"), () => edit("remove_audio", { audio: a.id }))));
-
   return h("div.stack", {},
     h("h3", {}, scene.heading),
     h("div.pair", {}, pick("place", scene.place, (place) => edit("set_scene", { scene: scene.id, place })), pick("time", scene.time, (v) => edit("set_scene", { scene: scene.id, time: v }))),
@@ -540,10 +789,8 @@ function shotPanel() {
       })),
     takes,
     h("h3", {}, t("Sound", "Sonido", "Son")),
-    sounds,
-    h("div.row.wrap", {},
-      button(t("Add a voice", "Agregar voz", "Ajouter une voix"), () => upload(id, 1)),
-      button(t("Add music", "Agregar música", "Ajouter une musique"), () => upload(null, 0.25))));
+    soundRows(project.audio.filter((a) => a.shot === id)),
+    button(t("Use a recorded voice", "Usar una voz grabada", "Utiliser une voix enregistrée"), () => upload(id, 1)));
 }
 
 function upload(shot, gain) {
@@ -553,7 +800,7 @@ function upload(shot, gain) {
     toast(t("Uploading…", "Subiendo…", "Envoi…"));
     try {
       const path = await api("audio?name=" + encodeURIComponent(f.name), { method: "POST", body: f });
-      if (await edit("add_audio", { path, gain, ...(shot && { shot }) })) toast(f.name + " ✓");
+      if (await edit("add_audio", { path, gain, ...(shot && { shot, voice: true }) })) toast(f.name + " ✓");
     } catch (err) {
       toast(err.message, true);
     }
@@ -565,6 +812,13 @@ function upload(shot, gain) {
 function assistantPanel() {
   const connect = button(t("Connect AI", "Conectar IA", "Connecter une IA"), connectDialog);
   if (!meta.chat) return h("div.stack", {}, h("p.muted", {}, t("This chat uses Claude Code, which is not installed on the computer that runs Animatra. You can connect another assistant and talk to it in its own window.", "Este chat usa Claude Code, que no está instalado en el equipo donde corre Animatra. Puedes conectar otro asistente y hablar con él en su propia ventana.", "Cette discussion utilise Claude Code, qui n'est pas installé sur l'ordinateur où tourne Animatra. Vous pouvez connecter un autre assistant et lui parler dans sa fenêtre.")), connect);
+  // In the section of characters the request is about the one on screen.
+  const about = section === "characters" && selected();
+  const ideas = about ? [
+    t(`Propose an improved look for ${about.name}, according to the story`, `Propón un mejor aspecto para ${about.name}, según la historia`, `Propose une meilleure apparence pour ${about.name}, selon l'histoire`),
+    t(`Make ${about.name} more expressive`, `Haz a ${about.name} con más personalidad`, `Donne plus de personnalité à ${about.name}`),
+    t(`Give ${about.name} colors that match the scenes`, `Dale a ${about.name} colores que combinen con las escenas`, `Donne à ${about.name} des couleurs assorties aux scènes`),
+  ] : [];
   const talk = h("div#talk", { "aria-live": "polite" },
     !chat.messages.length && h("div.stack", {}, h("small", {}, t("Ask for a story, a change of camera or a new look. It uses your own Claude Code account.", "Pide una historia, un cambio de cámara o un nuevo aspecto. Usa tu propia cuenta de Claude Code.", "Demandez une histoire, un changement de caméra ou une nouvelle apparence. Votre compte Claude Code est utilisé.")), connect),
     chat.messages.map(([who, text]) => h("p." + who, {}, text)),
@@ -572,8 +826,9 @@ function assistantPanel() {
   const area = h("textarea", { rows: 2, value: assistantPanel.draft ?? "", "aria-label": t("Message", "Mensaje", "Message"), oninput: () => (assistantPanel.draft = area.value),
     onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } } });
   async function send() {
-    const text = area.value.trim();
+    let text = area.value.trim();
     if (!text || chat.busy) return;
+    if (about && !text.toLowerCase().includes(about.name.toLowerCase())) text = `${about.name}: ${text}`;
     assistantPanel.draft = area.value = "";
     area.blur();
     try {
@@ -585,7 +840,7 @@ function assistantPanel() {
     renderSide("right");
   }
   requestAnimationFrame(() => (talk.scrollTop = talk.scrollHeight));
-  return [talk, h("div.row", {}, area, h("button.main", { type: "button", disabled: chat.busy, onclick: send }, t("Send", "Enviar", "Envoyer")))];
+  return [talk, ideas.length && !chat.busy && h("div.chips.ideas", {}, ideas.map((x) => button(x, () => { area.value = assistantPanel.draft = x; area.focus(); }))), h("div.row", {}, area, h("button.main", { type: "button", disabled: chat.busy, onclick: send }, t("Send", "Enviar", "Envoyer")))];
 }
 
 let following = false;
@@ -597,7 +852,7 @@ async function follow() {
     chat = await api("chat").catch(() => chat);
   }
   following = false;
-  if (tab.right === "assistant") renderSide("right");
+  if (shown("right") === "assistant") renderSide("right");
 }
 
 // ---- timeline
@@ -637,6 +892,7 @@ async function save() {
   try {
     await call("__save");
     toast(t("Saved", "Guardado", "Enregistré"));
+    projects = null;
     await refresh();
     return true;
   } catch (e) {
@@ -648,6 +904,7 @@ async function save() {
       try {
         await call("__save", { name: field.value, replace });
         closeDialog();
+        projects = null;
         toast(t("Saved", "Guardado", "Enregistré"));
         await refresh();
         done(true);
@@ -671,6 +928,7 @@ async function leave(tool, args) {
     play(false);
     time = 0;
     script = scriptBase;
+    projects = null;
     await refresh();
   } catch (e) {
     if (e.message !== "unsaved") return toast(e.message, true);
@@ -678,13 +936,6 @@ async function leave(tool, args) {
       h("div.row.end", {}, cancel(), button(t("Discard them", "Descartarlos", "Les abandonner"), () => leave(tool, { ...args, discard: true })),
         button(t("Save", "Guardar", "Enregistrer"), async () => { if (await save()) leave(tool, args); }, ".main")));
   }
-}
-
-async function projectsDialog() {
-  const list = await call("__projects").catch((e) => (toast(e.message, true), []));
-  dialog(h("h2", {}, t("Projects", "Proyectos", "Projets")),
-    list.length ? h("div.list", {}, list.map((p) => button(p.name, () => leave("__open", { path: p.path })))) : h("p.muted", {}, t("No saved projects yet.", "Todavía no hay proyectos guardados.", "Aucun projet enregistré.")),
-    h("div.row.end", {}, cancel(), button(t("New project", "Proyecto nuevo", "Nouveau projet"), () => leave("__new", { title: t("Untitled", "Sin título", "Sans titre") }), ".main")));
 }
 
 async function connectDialog() {
@@ -711,9 +962,10 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     return save();
   }
-  if (e.target.matches("input:not([type=radio], [type=checkbox]), textarea, select") || $("#dialog").open) return;
+  if (e.target.matches("input:not([type=radio], [type=checkbox]), textarea, select") || $("#dialog").open || !project) return;
   if (mod && e.key.toLowerCase() === "z") edit(e.shiftKey ? "redo" : "undo", {});
   else if (mod && e.key.toLowerCase() === "y") edit("redo", {});
+  else if (section !== "edit") return;
   else if (e.key === " " && !e.target.matches("button")) play(!playing);
   else if (e.key === "ArrowRight" || e.key === "ArrowLeft") seek(time + (e.key === "ArrowRight" ? 1 : -1) / (project?.fps ?? 24));
   else return;

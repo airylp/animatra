@@ -27,6 +27,7 @@ Animatra creates animated 3D short films for YouTube, edited by a person and an 
 | `media` | Sound mix, MP4 and subtitles through FFmpeg | No |
 | `ai` | Tools, MCP server, local link and connection of assistants | No |
 | `app` | Window, command line, chat, and the server and page for the browser | Yes |
+| `voice` | Generated voices: downloads the engine once and speaks in a process of its own | No |
 | `web` | The engine compiled to WebAssembly: draws the film in the page | Yes |
 
 - **Every change is a `Command`.** The window and the assistants use the same ones, so all work can be
@@ -52,7 +53,8 @@ cross the 180° line are reported as warnings.
 1. **v0.1 (this one):** script to MP4, proposed characters, local library, virtual cameras, three
    styles, any MCP assistant, installers, work from the browser.
 2. **v0.2:** built-in chat with more providers, finer control of performances and timing, updater.
-3. **v0.3:** offline synthetic voices, voice recording, lip sync from the real audio.
+3. **v0.3:** voice recording in the application and mouth shapes for each sound. Generated voices and a mouth that
+   follows the volume are already in v0.1.
 4. **v0.4:** advanced styles: speed lines, felt and clay materials, depth of field.
 5. **v0.5:** advanced character creator, imported models, more sets and props.
 6. **v0.6:** web version that needs no computer running Animatra.

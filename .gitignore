@@ -1,3 +1,6 @@
 /target
 *.mp4
 /tmp
+# Generated lines next to the example projects
+/examples/voices
+/examples/*.srt

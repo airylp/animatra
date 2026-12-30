@@ -55,3 +55,16 @@ pub fn title_case(s: &str) -> String {
 pub fn hash(s: &str) -> u32 {
     s.bytes().fold(0x811c_9dc5, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
 }
+
+/// Language of a script among those of the interface: `en`, `es` or `fr`.
+pub fn language(script: &str) -> &'static str {
+    let ws = words(script);
+    let count = |keys: &str| ws.iter().filter(|w| keys.split(' ').any(|k| k == w.as_str())).count();
+    let es = count("el la los las de del que un una y con en por para no se su es hola esta muy yo mi");
+    let fr = count("le la les de du des que un une et avec dans pour ne pas se sa est bonjour tres je mon il elle");
+    let en = count("the a an of to that and with in for not his her is hello very i my it you he she");
+    // Only these languages write these signs.
+    let es = es + if script.contains(['¿', '¡', 'ñ']) { 5 } else { 0 };
+    let fr = fr + if script.contains(['ç', 'è', 'ê', 'œ']) { 5 } else { 0 };
+    if es >= fr && es > en { "es" } else if fr > en { "fr" } else { "en" }
+}

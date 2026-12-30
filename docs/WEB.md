@@ -10,6 +10,9 @@ animatra web --listen 192.168.1.20:8787    # also reachable from your network
 It prints a link with a private key. The browser remembers the key, so afterwards the address without it is
 enough. The page works on computers, tablets and phones, in English, Spanish and French.
 
+The page has three sections: **Project** (title, style, video size, voices, music, saved projects and the disk space of each file), **Editing** (script,
+film, cameras and timeline) and **Characters** (the cast, their look, and improvements with AI).
+
 The browser draws the film with the graphics card of the device where you open it (WebGL 2). Projects,
 sounds, exports and the assistant stay on the computer that runs Animatra. If the application is already
 open, with or without a window, the page works on that same project; if not, it starts one without a window.
@@ -18,6 +21,7 @@ open, with or without a window, the page works on that same project; if not, it 
 |---|---|
 | Projects and saving | The `Animatra` folder of your user, and the folder of the open project |
 | Export video | Saved next to the project; then you can download it |
+| Disk space | The files of the open project by folder: project, videos, voices and sounds. It marks what is missing and what is no longer used |
 | Assistant | Claude Code of that computer, limited to the tools of Animatra |
 
 ## Safety

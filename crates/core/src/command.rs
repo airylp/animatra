@@ -3,7 +3,7 @@
 
 use crate::model::*;
 use crate::text::slug;
-use crate::{design, direct};
+use crate::{design, direct, voice};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -16,7 +16,7 @@ pub enum Command {
     /// Replaces the script and rebuilds the scenes, keeping the shots whose line did not change.
     WriteScript { script: String },
     AddCharacter { name: String, #[serde(default)] description: String, #[serde(default)] design: Option<Value> },
-    UpdateCharacter { character: String, #[serde(default)] name: Option<String>, #[serde(default)] approved: Option<bool>, #[serde(default)] design: Option<Value> },
+    UpdateCharacter { character: String, #[serde(default)] name: Option<String>, #[serde(default)] approved: Option<bool>, #[serde(default)] design: Option<Value>, #[serde(default)] voice: Option<Value> },
     RemoveCharacter { character: String },
     ImportCharacter { data: Character, #[serde(default)] replace: Option<String> },
     SetScene { scene: String, #[serde(default)] place: Option<Place>, #[serde(default)] time: Option<DayTime> },
@@ -28,9 +28,11 @@ pub enum Command {
     UpdateTake { shot: String, take_id: String, changes: Value },
     ChooseTake { shot: String, take_id: String },
     RemoveTake { shot: String, take_id: String },
-    AddAudio { path: String, #[serde(default)] shot: Option<String>, #[serde(default)] start: f32, #[serde(default)] gain: Option<f32> },
+    AddAudio { path: String, #[serde(default)] shot: Option<String>, #[serde(default)] start: f32, #[serde(default)] gain: Option<f32>, #[serde(default)] voice: bool, #[serde(default)] mouth: String },
     UpdateAudio { audio: String, #[serde(default)] start: Option<f32>, #[serde(default)] gain: Option<f32> },
     RemoveAudio { audio: String },
+    /// Turns the generated voices of the film on or off.
+    SetVoices { on: bool },
 }
 
 fn yes() -> bool {
@@ -110,14 +112,19 @@ fn apply(p: &mut Project, c: Command) -> Result<String, String> {
                 d = patch(&d, v)?;
             }
             d.check()?;
-            p.characters.push(Character { id: id.clone(), name, notes: description, approved: false, design: d });
+            p.characters.push(Character { id: id.clone(), name, notes: description, approved: false, design: d, voice: None });
             format!("Character added: {id}")
         }
-        UpdateCharacter { character, name, approved, design } => {
+        UpdateCharacter { character, name, approved, design, voice } => {
             let c = p.characters.iter_mut().find(|c| c.id == character).ok_or_else(|| format!("there is no character «{character}»"))?;
             if let Some(v) = design {
                 c.design = patch(&c.design, v)?;
                 c.design.check()?;
+            }
+            if let Some(v) = voice {
+                let v = patch(&c.voice.clone().unwrap_or_default(), v)?;
+                v.check()?;
+                c.voice = Some(v);
             }
             if let Some(n) = name {
                 c.name = n;
@@ -151,6 +158,7 @@ fn apply(p: &mut Project, c: Command) -> Result<String, String> {
             if let Some(id) = replace {
                 let c = p.characters.iter_mut().find(|c| c.id == id).ok_or_else(|| format!("there is no character «{id}»"))?;
                 c.design = data.design;
+                c.voice = data.voice.or(c.voice.take());
                 c.approved = true;
                 format!("{id} now looks like {}", data.name)
             } else {
@@ -244,7 +252,7 @@ fn apply(p: &mut Project, c: Command) -> Result<String, String> {
             }
             format!("{take_id} removed from {shot}")
         }
-        AddAudio { path, shot, start, gain } => {
+        AddAudio { path, shot, start, gain, voice, mouth } => {
             within("start", start, 0.0, 36000.0)?;
             if let Some(s) = &shot {
                 find_shot(p, s)?;
@@ -252,7 +260,7 @@ fn apply(p: &mut Project, c: Command) -> Result<String, String> {
             let gain = gain.unwrap_or(1.0);
             within("gain", gain, 0.0, 4.0)?;
             let id = free_id(|i| p.audio.iter().any(|a| a.id == i), &format!("audio-{}", p.audio.len() + 1));
-            p.audio.push(AudioClip { id: id.clone(), path, shot, start, gain });
+            p.audio.push(AudioClip { id: id.clone(), path, voice: voice && shot.is_some(), shot, start, gain, speech: None, mouth });
             format!("Audio added: {id}")
         }
         UpdateAudio { audio, start, gain } => {
@@ -262,12 +270,19 @@ fn apply(p: &mut Project, c: Command) -> Result<String, String> {
             format!("Audio updated: {audio}")
         }
         RemoveAudio { audio } => {
+            if p.audio.iter().any(|a| a.id == audio && a.speech.is_some()) {
+                return Err("this line is generated and would come back: set its gain to 0 to silence it, or turn the voices off".into());
+            }
             let n = p.audio.len();
             p.audio.retain(|a| a.id != audio);
             if p.audio.len() == n {
                 return Err(format!("there is no audio «{audio}»"));
             }
             format!("Audio removed: {audio}")
+        }
+        SetVoices { on } => {
+            p.voices = on;
+            format!("Generated voices {}", if on { "on" } else { "off" })
         }
     })
 }
@@ -288,7 +303,8 @@ pub struct Editor {
 const HISTORY: usize = 200;
 
 impl Editor {
-    pub fn new(project: Project) -> Self {
+    pub fn new(mut project: Project) -> Self {
+        voice::assign(&mut project);
         Self { project, ..Default::default() }
     }
 
@@ -322,6 +338,7 @@ impl Editor {
     fn apply(&mut self, c: Command, merge: bool) -> Result<String, String> {
         let mut next = self.project.clone();
         let msg = apply(&mut next, c)?;
+        voice::assign(&mut next);
         if next != self.project {
             let old = std::mem::replace(&mut self.project, next);
             if !merge {
@@ -334,6 +351,19 @@ impl Editor {
             self.revision += 1;
         }
         Ok(msg)
+    }
+
+    /// Changes what is worked out from the project, such as its generated voices. It is not a
+    /// step of its own in the history.
+    pub fn amend(&mut self, f: impl FnOnce(&mut Project)) -> bool {
+        let mut next = self.project.clone();
+        f(&mut next);
+        let changed = next != self.project;
+        if changed {
+            self.project = next;
+            self.revision += 1;
+        }
+        changed
     }
 
     pub fn can_undo(&self) -> bool {

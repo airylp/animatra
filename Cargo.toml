@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/engine", "crates/ai", "crates/media", "crates/app", "crates/web"]
+members = ["crates/core", "crates/engine", "crates/ai", "crates/media", "crates/app", "crates/web", "crates/voice"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +14,7 @@ animatra-core = { path = "crates/core" }
 animatra-engine = { path = "crates/engine" }
 animatra-ai = { path = "crates/ai" }
 animatra-media = { path = "crates/media" }
+animatra-voice = { path = "crates/voice" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Without audio (ALSA) and gamepads (udev), so no system headers are needed to build on Linux.

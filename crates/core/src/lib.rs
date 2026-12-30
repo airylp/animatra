@@ -14,6 +14,7 @@ pub mod model;
 pub mod script;
 pub mod shots;
 pub mod text;
+pub mod voice;
 
 pub use command::{Command, Editor};
 pub use eval::{Frame, evaluate};

@@ -9,7 +9,8 @@ use crate::{
 };
 use bevy_egui::egui::{self, Align2, Color32, FontId, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2};
 use animatra_ai::connect;
-use animatra_core::{shots, *};
+use animatra_core::{shots, voice::SPEAKERS, *};
+use crate::voices::Install;
 use std::time::Instant;
 
 const ACCENT: Color32 = Color32::from_rgb(228, 87, 46);
@@ -387,7 +388,7 @@ fn characters(ui: &mut Ui, s: &mut Studio) {
         ui.horizontal(|ui| {
             ui.colored_label(Color32::from_rgb(255, 196, 90), l.t("Proposal", "Propuesta", "Proposition"));
             if ui.button(l.t("Approve", "Aprobar", "Approuver")).clicked() {
-                run(s, Command::UpdateCharacter { character: current.clone(), name: None, approved: Some(true), design: None });
+                run(s, Command::UpdateCharacter { character: current.clone(), name: None, approved: Some(true), design: None, voice: None });
             }
         });
     }
@@ -444,6 +445,8 @@ fn characters(ui: &mut Ui, s: &mut Studio) {
             }
         });
         ui.add_space(6.0);
+        voice(ui, s, &c);
+        ui.add_space(6.0);
         if ui.button(l.t("Save to my library", "Guardar en mi biblioteca", "Enregistrer dans ma bibliothèque")).clicked() {
             match host::library().save(&c) {
                 Ok(_) => s.ui.say(format!("{} ✔", c.name)),
@@ -454,7 +457,45 @@ fn characters(ui: &mut Ui, s: &mut Studio) {
     });
     if changed {
         let design = serde_json::to_value(&d).ok();
-        run_grouped(s, Command::UpdateCharacter { character: current.clone(), name: None, approved: None, design }, &format!("design:{current}"));
+        run_grouped(s, Command::UpdateCharacter { character: current.clone(), name: None, approved: None, design, voice: None }, &format!("design:{current}"));
+    }
+}
+
+/// Voice of a character, or the button that brings the voices the first time.
+fn voice(ui: &mut Ui, s: &mut Studio, c: &Character) {
+    let l = s.settings.lang;
+    ui.label(RichText::new(l.t("Voice", "Voz", "Voix")).strong());
+    if !crate::voices::installed() {
+        let state = s.host.voices.install.lock().unwrap().clone();
+        match state {
+            Install::Running(x) => drop(ui.add(egui::ProgressBar::new(x).show_percentage())),
+            _ if !animatra_voice::available() => drop(ui.weak(l.t("There are no voices for this system.", "No hay voces para este sistema.", "Aucune voix pour ce système."))),
+            _ => {
+                if let Install::Failed(e) = state {
+                    ui.weak(e);
+                }
+                if ui.button(l.t("Download the voices (135 MB)", "Descargar las voces (135 MB)", "Télécharger les voix (135 Mo)")).clicked() {
+                    s.host.voices.start_install();
+                }
+            }
+        }
+    }
+    let mut v = c.voice.clone().unwrap_or_default();
+    let name = |n: u32| if n <= 5 { format!("{} {n}", l.t("Female", "Femenina", "Féminine")) } else { format!("{} {}", l.t("Male", "Masculina", "Masculine"), n - 5) };
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt("speaker").selected_text(name(v.speaker)).show_ui(ui, |ui| {
+            for n in 1..=SPEAKERS {
+                ui.selectable_value(&mut v.speaker, n, name(n));
+            }
+        });
+        if let Some(e) = pick(ui, l, "effect", v.effect, VoiceEffect::ALL, VoiceEffect::key) {
+            v.effect = e;
+        }
+    });
+    ui.add(egui::Slider::new(&mut v.pitch, 0.6..=1.6).text(l.t("Pitch", "Tono", "Hauteur")));
+    ui.add(egui::Slider::new(&mut v.speed, 0.6..=1.6).text(l.t("Speed", "Velocidad", "Vitesse")));
+    if Some(&v) != c.voice.as_ref() {
+        run_grouped(s, Command::UpdateCharacter { character: c.id.clone(), name: None, approved: None, design: None, voice: serde_json::to_value(&v).ok() }, &format!("voice:{}", c.id));
     }
 }
 
@@ -652,7 +693,10 @@ fn shot(ui: &mut Ui, s: &mut Studio) {
                 && let Some(f) = rfd::FileDialog::new().add_filter("Audio", &["wav", "mp3", "ogg", "m4a", "flac", "aac", "opus"]).pick_file()
             {
                 match s.host.bring_audio(&f.to_string_lossy()) {
-                    Ok(path) => run(s, Command::AddAudio { path, shot: own.then(|| id.clone()), start: 0.0, gain: Some(if own { 1.0 } else { 0.25 }) }),
+                    Ok(path) => {
+                        let mouth = if own { animatra_media::mouth(&s.host.base().join(&path)).unwrap_or_default() } else { String::new() };
+                        run(s, Command::AddAudio { path, shot: own.then(|| id.clone()), start: 0.0, gain: Some(if own { 1.0 } else { 0.25 }), voice: own, mouth });
+                    }
                     Err(e) => s.ui.warn(e),
                 }
             }
@@ -660,12 +704,12 @@ fn shot(ui: &mut Ui, s: &mut Studio) {
     });
     for a in s.host.project().audio.clone().iter().filter(|a| a.shot.as_ref().is_none_or(|x| *x == id)) {
         ui.horizontal(|ui| {
-            ui.label(a.path.rsplit(['/', '\\']).next().unwrap_or(&a.path));
+            ui.label(if a.speech.is_some() { l.t("Generated voice", "Voz generada", "Voix générée") } else { a.path.rsplit(['/', '\\']).next().unwrap_or(&a.path) });
             let mut g = a.gain;
             if ui.add(egui::DragValue::new(&mut g).range(0.0..=4.0).speed(0.01).max_decimals(2)).on_hover_text(l.t("Volume", "Volumen", "Volume")).changed() {
                 run_grouped(s, Command::UpdateAudio { audio: a.id.clone(), start: None, gain: Some(g) }, &format!("gain:{}", a.id));
             }
-            if ui.button("✖").clicked() {
+            if a.speech.is_none() && ui.button("✖").clicked() {
                 run(s, Command::RemoveAudio { audio: a.id.clone() });
             }
         });
