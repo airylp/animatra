@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/engine", "crates/ai", "crates/media", "crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.97.1"
+repository = "https://github.com/airylp/animatra"
+
+[workspace.dependencies]
+animatra-core = { path = "crates/core" }
+animatra-engine = { path = "crates/engine" }
+animatra-ai = { path = "crates/ai" }
+animatra-media = { path = "crates/media" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Without audio (ALSA) and gamepads (udev), so no system headers are needed to build on Linux.
+bevy = { version = "0.20", default-features = false, features = [
+    "std", "bevy_winit", "bevy_window", "bevy_render", "bevy_core_pipeline", "bevy_pbr",
+    "bevy_image", "png", "x11", "multi_threaded", "reflect_auto_register", "bevy_log", "bevy_color", "bevy_state", "keyboard", "mouse", "serialize",
+] }
+bevy_egui = { version = "0.43", default-features = false, features = ["render", "default_fonts"] }
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+strip = true

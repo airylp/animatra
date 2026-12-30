@@ -1,0 +1,426 @@
+//! The open project and everything that can be done with it. The window and the AI assistants
+//! share this object; it does not know about either.
+
+use animatra_ai::{Content, Reply, paths, tools};
+use animatra_core::{Author, Command, Editor, Project, eval, library::Library, shots};
+use animatra_media as media;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{BufRead, BufReader},
+    path::{Path, PathBuf},
+    process::{Child, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+/// Extension of the project files.
+pub const EXT: &str = "animatra";
+
+pub enum Outcome {
+    Now(Reply),
+    /// Slow work, to be run in another thread.
+    Later(Box<dyn FnOnce() -> Reply + Send>),
+}
+
+#[derive(Default)]
+pub enum Export {
+    #[default]
+    None,
+    Running { done: u32, total: u32, child: Child },
+    Done(PathBuf),
+    Failed(String),
+}
+
+#[derive(Default)]
+pub struct Host {
+    pub editor: Editor,
+    pub path: Option<PathBuf>,
+    pub export: Arc<Mutex<Export>>,
+    /// Moment that an assistant asked to show, and whether to play from there.
+    pub seek: Option<(f32, bool)>,
+    /// Last changes made by an assistant, for the interface.
+    pub log: Vec<String>,
+}
+
+pub fn library() -> Library {
+    Library::new(paths::library())
+}
+
+fn temp(ext: &str) -> PathBuf {
+    static N: AtomicU64 = AtomicU64::new(0);
+    std::env::temp_dir().join(format!("animatra-{}-{}.{ext}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)))
+}
+
+fn this_program() -> Result<std::process::Command, String> {
+    Ok(media::quiet(std::env::current_exe().map_err(|e| e.to_string())?))
+}
+
+impl Host {
+    pub fn project(&self) -> &Project {
+        self.editor.project()
+    }
+
+    /// Folder where relative audio paths start.
+    pub fn base(&self) -> PathBuf {
+        self.path.as_ref().and_then(|p| p.parent()).map_or_else(PathBuf::new, Path::to_path_buf)
+    }
+
+    pub fn open(&mut self, path: &Path) -> Result<(), String> {
+        let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.editor = Editor::new(Project::from_json(&text)?);
+        self.path = Some(std::path::absolute(path).unwrap_or(path.into()));
+        Ok(())
+    }
+
+    /// Opens a file when the program starts. Unsaved work of another project is set aside as a
+    /// normal project, and its path returned; if it is of the same project, it is recovered.
+    pub fn open_keeping(&mut self, path: &Path) -> Result<Option<PathBuf>, String> {
+        let wanted = std::path::absolute(path).unwrap_or(path.into());
+        let mut old = Host::default();
+        if old.recover() && old.editor.dirty() {
+            if old.path.as_ref() == Some(&wanted) {
+                *self = old;
+                return Ok(None);
+            }
+            let dir = paths::config().join("recovered");
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let mut n = 1;
+            let file = loop {
+                let f = dir.join(format!("recovered-{n}.{EXT}"));
+                if !f.exists() {
+                    break f;
+                }
+                n += 1;
+            };
+            self.open(path)?;
+            old.save(Some(file.clone()))?;
+            return Ok(Some(file));
+        }
+        self.open(path).map(|_| None)
+    }
+
+    pub fn new_project(&mut self, title: &str) {
+        self.editor = Editor::new(Project { title: title.into(), ..Default::default() });
+        self.path = None;
+    }
+
+    pub fn save(&mut self, path: Option<PathBuf>) -> Result<PathBuf, String> {
+        let mut path = path.or(self.path.clone()).ok_or("give a path to save the project the first time")?;
+        if path.extension().is_none_or(|e| e != EXT) {
+            path.set_extension(EXT);
+        }
+        let path = std::path::absolute(&path).map_err(|e| e.to_string())?;
+        let dir = path.parent().ok_or("invalid path")?.to_path_buf();
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        // The sounds travel with the project.
+        let old = self.base();
+        if old != dir && !old.as_os_str().is_empty() {
+            for a in &self.project().audio {
+                let (from, to) = (old.join(&a.path), dir.join(&a.path));
+                if Path::new(&a.path).is_relative() && !to.exists() {
+                    fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
+                    fs::copy(&from, &to).map_err(|e| format!("{}: {e}", from.display()))?;
+                }
+            }
+        }
+        // Written aside and renamed: a failure never leaves half a project.
+        let part = path.with_extension("animatra.part");
+        fs::write(&part, self.project().to_json()).and_then(|_| fs::rename(&part, &path)).map_err(|e| e.to_string())?;
+        self.path = Some(path.clone());
+        self.editor.saved_revision = self.editor.revision;
+        clear_autosave();
+        Ok(path)
+    }
+
+    /// Copy of the unsaved work, recovered at the next start.
+    pub fn autosave(&self) {
+        let file = paths::autosave();
+        let v = json!({"path": self.path, "saved": !self.editor.dirty(), "project": self.project()});
+        let _ = fs::create_dir_all(paths::config());
+        let _ = fs::write(&file, v.to_string());
+    }
+
+    pub fn recover(&mut self) -> bool {
+        let Ok(text) = fs::read_to_string(paths::autosave()) else { return false };
+        let Ok(mut v) = serde_json::from_str::<Value>(&text) else { return false };
+        let Ok(p) = Project::from_json(&v["project"].take().to_string()) else { return false };
+        self.editor = Editor::new(p);
+        self.editor.revision = 1;
+        if v["saved"] == true {
+            self.editor.saved_revision = 1;
+            clear_autosave();
+        }
+        self.path = v["path"].as_str().map(PathBuf::from);
+        true
+    }
+
+    /// Copies a sound into the folder of the project, if it is already saved.
+    pub fn bring_audio(&self, path: &str) -> Result<String, String> {
+        let from = self.base().join(path);
+        let from = std::path::absolute(&from).map_err(|e| e.to_string())?;
+        let ok = from.extension().and_then(|e| e.to_str()).is_some_and(|e| ["wav", "mp3", "ogg", "m4a", "flac", "aac", "opus"].contains(&e.to_lowercase().as_str()));
+        if !ok || !from.is_file() {
+            return Err(format!("{} is not an audio file", from.display()));
+        }
+        let base = self.base();
+        if base.as_os_str().is_empty() {
+            return Ok(from.to_string_lossy().into_owned());
+        }
+        if let Ok(r) = from.strip_prefix(&base) {
+            return Ok(r.to_string_lossy().into_owned());
+        }
+        let dir = base.join("audio");
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let (stem, ext) = (from.file_stem().unwrap_or_default().to_string_lossy().into_owned(), from.extension().unwrap_or_default().to_string_lossy().into_owned());
+        let mut to = dir.join(from.file_name().unwrap_or_default());
+        let mut n = 2;
+        while to.exists() {
+            to = dir.join(format!("{stem}-{n}.{ext}"));
+            n += 1;
+        }
+        fs::copy(&from, &to).map_err(|e| e.to_string())?;
+        Ok(format!("audio/{}", to.file_name().unwrap_or_default().to_string_lossy()))
+    }
+
+    /// A call from an assistant.
+    pub fn call(&mut self, tool: &str, args: Value) -> Outcome {
+        match self.dispatch(tool, args) {
+            Ok(o) => o,
+            Err(e) => Outcome::Now(Err(e)),
+        }
+    }
+
+    fn dispatch(&mut self, tool: &str, mut args: Value) -> Result<Outcome, String> {
+        let text = |s: String| Ok(Outcome::Now(Ok(vec![Content::text(s)])));
+        let str_of = |v: &Value, k: &str| v[k].as_str().map(str::to_owned);
+        if !args.is_object() {
+            args = json!({});
+        }
+        if tools::EDITS.contains(&tool) {
+            args["command"] = tool.into();
+            if tool == "add_audio" {
+                args["path"] = self.bring_audio(args["path"].as_str().unwrap_or_default())?.into();
+            }
+            if tool == "add_take" {
+                args["author"] = Author::Ai.key().into();
+            }
+            if tool == "update_take" {
+                args["changes"]["author"] = Author::Ai.key().into();
+            }
+            let c: Command = serde_json::from_value(args).map_err(|e| e.to_string())?;
+            let msg = self.editor.run(c)?;
+            self.log.push(msg.clone());
+            return text(msg);
+        }
+        match tool {
+            "get_project" => text(self.describe()),
+            "get_shot_catalog" => {
+                let lines: Vec<String> = shots::CATALOG.iter().map(|r| format!("{} {}: {}. Use: {}", r.group, r.key, r.shows, r.use_for)).collect();
+                text(lines.join("\n"))
+            }
+            "undo" | "redo" => {
+                let done = if tool == "undo" { self.editor.undo() } else { self.editor.redo() };
+                if !done {
+                    return Err(format!("nothing to {tool}"));
+                }
+                self.log.push(tool.into());
+                text(format!("{tool} done"))
+            }
+            "seek" => {
+                let t = self.moment(&args, 0.0)?;
+                self.seek = Some((t, args["play"].as_bool().unwrap_or(false)));
+                text(format!("Showing second {t:.1}"))
+            }
+            "render_frame" => {
+                let t = self.moment(&args, 0.5)?;
+                let take = str_of(&args, "take_id");
+                Ok(self.draw(960, vec![(t, take)]))
+            }
+            "storyboard" => {
+                let only: Vec<&str> = args["shots"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                let p = self.project();
+                if let Some(id) = only.iter().find(|id| p.shot(id).is_none()) {
+                    return Err(format!("there is no shot «{id}»"));
+                }
+                let mut t = 0.0;
+                let mut moments = vec![];
+                for (_, s) in p.shots() {
+                    if only.is_empty() || only.contains(&s.id.as_str()) {
+                        moments.push((t + s.duration * 0.5, None));
+                    }
+                    t += s.duration;
+                }
+                Ok(self.draw(480, moments))
+            }
+            "compare_takes" => {
+                let id = str_of(&args, "shot").ok_or("which shot?")?;
+                let shot = self.project().shot(&id).ok_or_else(|| format!("there is no shot «{id}»"))?;
+                let t = self.moment(&args, 0.5)?;
+                Ok(self.draw(640, shot.takes.iter().map(|k| (t, Some(k.id.clone()))).collect()))
+            }
+            "library_list" => {
+                let v = library().list();
+                text(if v.is_empty() { "The library is empty".into() } else { serde_json::to_string_pretty(&v).unwrap() })
+            }
+            "library_save" => {
+                let id = str_of(&args, "character").ok_or("which character?")?;
+                let c = self.project().character(&id).ok_or_else(|| format!("there is no character «{id}»"))?;
+                library().save(c)?;
+                text(format!("{} saved to the library", c.name))
+            }
+            "library_use" => {
+                let id = str_of(&args, "id").ok_or("which one?")?;
+                let data = library().get(&id).ok_or_else(|| format!("«{id}» is not in the library"))?;
+                let msg = self.editor.run(Command::ImportCharacter { data, replace: str_of(&args, "replace") })?;
+                self.log.push(msg.clone());
+                text(msg)
+            }
+            "new_project" | "open_project" if self.editor.dirty() => Err("the current project has unsaved changes: use save_project first".into()),
+            "new_project" => {
+                self.new_project(args["title"].as_str().unwrap_or("Untitled"));
+                text("New project".into())
+            }
+            "open_project" => {
+                self.open(Path::new(args["path"].as_str().ok_or("which file?")?))?;
+                text(self.describe())
+            }
+            "save_project" => {
+                let p = self.save(str_of(&args, "path").map(PathBuf::from))?;
+                text(format!("Saved in {}", p.display()))
+            }
+            "export_video" => {
+                let p = PathBuf::from(args["path"].as_str().ok_or("where?")?);
+                self.start_export(&p)?;
+                text("Export started; check it with export_status".into())
+            }
+            "export_status" => text(match &*self.export.lock().unwrap() {
+                Export::None => "Nothing is being exported".into(),
+                Export::Running { done, total, .. } => format!("Frame {done} of {total}"),
+                Export::Done(p) => format!("Finished: {}", p.display()),
+                Export::Failed(e) => format!("Failed: {e}"),
+            }),
+            _ => Err(format!("unknown tool «{tool}»")),
+        }
+    }
+
+    /// Second of the film for `{time}` or `{shot}`; `inside` is the point of the shot.
+    fn moment(&self, args: &Value, inside: f32) -> Result<f32, String> {
+        let p = self.project();
+        if let Some(t) = args["time"].as_f64() {
+            return Ok((t as f32).clamp(0.0, p.duration()));
+        }
+        let id = args["shot"].as_str().ok_or("give a time or a shot")?;
+        let s = p.shot(id).ok_or_else(|| format!("there is no shot «{id}»"))?;
+        Ok(p.shot_start(id).unwrap_or(0.0) + s.duration * inside)
+    }
+
+    fn describe(&self) -> String {
+        let p = self.project();
+        // Through text, so that 0.9 does not become 0.8999999761581421.
+        let mut v: Value = serde_json::from_str(&p.to_json()).unwrap();
+        v["duration"] = ((p.duration() as f64 * 10.0).round() / 10.0).into();
+        v["file"] = json!(self.path);
+        v["unsaved_changes"] = self.editor.dirty().into();
+        let mut t = 0.0;
+        for s in v["scenes"].as_array_mut().into_iter().flatten().flat_map(|s| s["shots"].as_array_mut().unwrap()) {
+            s["starts_at"] = ((t * 10.0f64).round() / 10.0).into();
+            t += s["duration"].as_f64().unwrap_or(0.0);
+        }
+        let jumps: Vec<String> = eval::axis_jumps(p).iter().map(|(a, b)| format!("the cut from {a} to {b} jumps over the 180° line")).collect();
+        v["warnings"] = json!(jumps);
+        v.to_string()
+    }
+
+    fn draw(&self, width: u32, moments: Vec<(f32, Option<String>)>) -> Outcome {
+        let p = self.project().clone();
+        Outcome::Later(Box::new(move || {
+            let files = render_images(&p, width, &moments)?;
+            let mut out = Vec::new();
+            for ((t, take), png) in moments.iter().zip(files) {
+                let shot = p.shots().find(|(_, s)| p.shot_start(&s.id).is_some_and(|a| (a..a + s.duration).contains(t))).map_or("end", |(_, s)| &s.id);
+                out.push(Content::text(format!("{shot}, second {t:.1}{}", take.as_ref().map_or(String::new(), |t| format!(", {t}")))));
+                out.push(Content::png(&png));
+            }
+            Ok(out)
+        }))
+    }
+
+    pub fn start_export(&mut self, out: &Path) -> Result<(), String> {
+        if out.extension().is_none_or(|e| !e.eq_ignore_ascii_case("mp4")) {
+            return Err("the video must end in .mp4".into());
+        }
+        let mut state = self.export.lock().unwrap();
+        if matches!(&*state, Export::Running { .. }) {
+            return Err("another export is in progress".into());
+        }
+        let copy = temp(EXT);
+        fs::write(&copy, self.project().to_json()).map_err(|e| e.to_string())?;
+        let out = std::path::absolute(out).map_err(|e| e.to_string())?;
+        let mut child = this_program()?
+            .arg("export").arg(&copy).arg(&out).arg("--base").arg(self.base())
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let (stdout, stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+        *state = Export::Running { done: 0, total: 1, child };
+        let shared = self.export.clone();
+        let errors = std::thread::spawn(move || std::io::read_to_string(stderr).unwrap_or_default());
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Some((a, b)) = line.split_once('/')
+                    && let (Ok(a), Ok(b)) = (a.parse(), b.parse())
+                    && let Export::Running { done, total, .. } = &mut *shared.lock().unwrap()
+                {
+                    (*done, *total) = (a, b);
+                }
+            }
+            let err = errors.join().unwrap_or_default();
+            let _ = fs::remove_file(copy);
+            let mut s = shared.lock().unwrap();
+            // Cancelled exports have already left this state.
+            let Export::Running { child, .. } = &mut *s else { return };
+            *s = match child.wait() {
+                Ok(c) if c.success() => Export::Done(out),
+                _ => Export::Failed(err.lines().last().unwrap_or("unknown error").to_owned()),
+            };
+        });
+        Ok(())
+    }
+
+    pub fn cancel_export(&mut self) {
+        let mut s = self.export.lock().unwrap();
+        if let Export::Running { child, .. } = &mut *s {
+            let _ = child.kill();
+            let _ = child.wait();
+            *s = Export::None;
+        }
+    }
+}
+
+pub fn clear_autosave() {
+    let _ = fs::remove_file(paths::autosave());
+}
+
+/// PNG images of several moments, drawn by another process so the window never stops.
+pub fn render_images(p: &Project, width: u32, moments: &[(f32, Option<String>)]) -> Result<Vec<Vec<u8>>, String> {
+    if p.shots().next().is_none() {
+        return Err("the project has no shots yet: write the script first".into());
+    }
+    let (file, dir) = (temp(EXT), temp("frames"));
+    fs::write(&file, p.to_json()).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let spec = json!(moments);
+    let o = this_program()?.arg("__frames").arg(&file).arg(&dir).arg(width.to_string()).arg(spec.to_string()).stdin(Stdio::null()).output();
+    let r = o.map_err(|e| e.to_string()).and_then(|o| {
+        if !o.status.success() {
+            return Err(String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("could not draw").to_owned());
+        }
+        (0..moments.len()).map(|i| fs::read(dir.join(format!("{i}.png"))).map_err(|e| e.to_string())).collect()
+    });
+    let _ = fs::remove_file(file);
+    let _ = fs::remove_dir_all(dir);
+    r
+}

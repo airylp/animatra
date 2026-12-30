@@ -1,0 +1,22 @@
+[package]
+name = "animatra"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+animatra-core.workspace = true
+animatra-engine.workspace = true
+animatra-ai.workspace = true
+animatra-media.workspace = true
+bevy.workspace = true
+bevy_egui.workspace = true
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+serde.workspace = true
+serde_json.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1", default-features = false }

@@ -1,0 +1,531 @@
+{
+  "format": 1,
+  "title": "Michi y Tuercas",
+  "style": "cartoon",
+  "fps": 24,
+  "width": 1280,
+  "height": 720,
+  "script": "EXT. PARQUE - ATARDECER\n\nMICHI (un gato naranja pequeño y curioso, con bufanda roja) camina por el parque vacío.\n\nMICHI se detiene y descubre a TUERCAS (un robot azul viejo y oxidado, descompuesto), sentado e inmóvil en un banco.\n\nMICHI\n¿Hola? ¿Estás dormido?\n\nTUERCAS\nBzzt... sin... energía...\n\nMICHI\nTranquilo. ¡Yo te ayudo!\n\nTUERCAS se levanta poco a poco y mira al cielo.\n\nTUERCAS\n¡Funciono! ¿Tú eres... mi amigo?\n\nMICHI\n¡Amigos para siempre!\n\nMICHI y TUERCAS bailan juntos bajo la última luz del sol.\n",
+  "characters": [
+    {
+      "id": "michi",
+      "name": "Michi",
+      "notes": "MICHI  camina por el parque vacío. MICHI se detiene y descubre a TUERCAS , sentado e inmóvil en el césped. MICHI y TUERCAS bailan juntos bajo la última luz del sol.",
+      "approved": false,
+      "design": {
+        "species": "cat",
+        "height": 0.7,
+        "build": 0.9,
+        "head": 1.25,
+        "skin": "#e8893a",
+        "hair": "bald",
+        "hair_color": "#c4651f",
+        "eye_color": "#3f8f4f",
+        "outfit": "shirt",
+        "top_color": "#f4e3c1",
+        "bottom_color": "#4a6378",
+        "shoe_color": "#5a3a28",
+        "accessory": "scarf",
+        "accessory_color": "#d62f3a"
+      }
+    },
+    {
+      "id": "tuercas",
+      "name": "Tuercas",
+      "notes": "MICHI se detiene y descubre a TUERCAS , sentado e inmóvil en el césped. TUERCAS se levanta poco a poco y mira al cielo. MICHI y TUERCAS bailan juntos bajo la última luz del sol.",
+      "approved": false,
+      "design": {
+        "species": "robot",
+        "height": 1.15,
+        "build": 1.35,
+        "head": 1.05,
+        "skin": "#7fa3b8",
+        "hair": "bald",
+        "hair_color": "#a65a2e",
+        "eye_color": "#ffd166",
+        "outfit": "shirt",
+        "top_color": "#3f6f94",
+        "bottom_color": "#a65a2e",
+        "shoe_color": "#6b4030",
+        "accessory": "none",
+        "accessory_color": "#2a9d8f"
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene-1",
+      "heading": "EXT. PARQUE - ATARDECER",
+      "place": "park",
+      "time": "sunset",
+      "actors": [
+        {
+          "character": "michi",
+          "x": -4.5,
+          "z": -1.6,
+          "facing": 90.0
+        },
+        {
+          "character": "tuercas",
+          "x": 1.3,
+          "z": -2.85,
+          "facing": -15.0
+        }
+      ],
+      "shots": [
+        {
+          "id": "shot-1",
+          "duration": 5.3,
+          "kind": "action",
+          "character": "michi",
+          "text": "MICHI (un gato naranja pequeño y curioso, con bufanda roja) camina por el parque vacío.",
+          "emotion": "neutral",
+          "moves": [
+            {
+              "character": "tuercas",
+              "clip": "sit",
+              "to": null
+            },
+            {
+              "character": "michi",
+              "clip": "walk",
+              "to": [
+                -0.7,
+                -1.6
+              ]
+            }
+          ],
+          "takes": [
+            {
+              "id": "take-1",
+              "framing": "wide",
+              "angle": "eye_level",
+              "relation": "two_shot",
+              "movement": "push_in",
+              "subject": null,
+              "reason": "Opens the scene: shows where everybody is",
+              "author": "rules"
+            },
+            {
+              "id": "take-2",
+              "framing": "medium",
+              "angle": "low",
+              "relation": "single",
+              "movement": "handheld",
+              "subject": null,
+              "reason": "Alternative: closer, with more energy",
+              "author": "rules"
+            },
+            {
+              "id": "take-3",
+              "framing": "full",
+              "angle": "high",
+              "relation": "two_shot",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Safety shot: the whole action",
+              "author": "rules"
+            }
+          ],
+          "chosen": "take-1"
+        },
+        {
+          "id": "shot-10",
+          "duration": 4.0,
+          "kind": "action",
+          "character": "michi",
+          "text": "MICHI se detiene y descubre a TUERCAS (un robot azul viejo y oxidado, descompuesto), sentado e inmóvil en un banco.",
+          "emotion": "sad",
+          "moves": [
+            {
+              "character": "michi",
+              "clip": "think",
+              "to": null
+            },
+            {
+              "character": "tuercas",
+              "clip": "sit",
+              "to": null
+            }
+          ],
+          "takes": [
+            {
+              "id": "take-1",
+              "framing": "american",
+              "angle": "eye_level",
+              "relation": "single",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Shows the gesture and the expression",
+              "author": "rules"
+            },
+            {
+              "id": "take-2",
+              "framing": "medium",
+              "angle": "low",
+              "relation": "single",
+              "movement": "handheld",
+              "subject": null,
+              "reason": "Alternative: closer, with more energy",
+              "author": "rules"
+            },
+            {
+              "id": "take-3",
+              "framing": "wide",
+              "angle": "eye_level",
+              "relation": "two_shot",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Safety shot: the whole action",
+              "author": "rules"
+            }
+          ],
+          "chosen": "take-3"
+        },
+        {
+          "id": "shot-3",
+          "duration": 1.9,
+          "kind": "dialogue",
+          "character": "michi",
+          "text": "¿Hola? ¿Estás dormido?",
+          "emotion": "neutral",
+          "moves": [
+            {
+              "character": "tuercas",
+              "clip": "sit",
+              "to": null
+            }
+          ],
+          "takes": [
+            {
+              "id": "take-1",
+              "framing": "close_up",
+              "angle": "eye_level",
+              "relation": "single",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Moves closer as the conversation advances",
+              "author": "rules"
+            },
+            {
+              "id": "take-2",
+              "framing": "medium",
+              "angle": "eye_level",
+              "relation": "single",
+              "movement": "orbit",
+              "subject": null,
+              "reason": "Alternative: a little wider, circling",
+              "author": "rules"
+            },
+            {
+              "id": "take-3",
+              "framing": "full",
+              "angle": "eye_level",
+              "relation": "two_shot",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Safety shot: both characters, useful to cut away",
+              "author": "rules"
+            }
+          ],
+          "chosen": "take-1"
+        },
+        {
+          "id": "shot-4",
+          "duration": 1.9,
+          "kind": "dialogue",
+          "character": "tuercas",
+          "text": "Bzzt... sin... energía...",
+          "emotion": "sad",
+          "moves": [
+            {
+              "character": "tuercas",
+              "clip": "sit",
+              "to": null
+            }
+          ],
+          "takes": [
+            {
+              "id": "take-1",
+              "framing": "medium",
+              "angle": "eye_level",
+              "relation": "over_shoulder",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Conversation: shot and reverse shot",
+              "author": "rules"
+            },
+            {
+              "id": "take-2",
+              "framing": "close_up",
+              "angle": "eye_level",
+              "relation": "single",
+              "movement": "push_in",
+              "subject": null,
+              "reason": "Alternative: closer, more intimate",
+              "author": "rules"
+            },
+            {
+              "id": "take-3",
+              "framing": "full",
+              "angle": "eye_level",
+              "relation": "two_shot",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Safety shot: both characters, useful to cut away",
+              "author": "rules"
+            }
+          ],
+          "chosen": "take-1"
+        },
+        {
+          "id": "shot-5",
+          "duration": 2.3,
+          "kind": "dialogue",
+          "character": "michi",
+          "text": "Tranquilo. ¡Yo te ayudo!",
+          "emotion": "happy",
+          "moves": [
+            {
+              "character": "tuercas",
+              "clip": "sit",
+              "to": null
+            }
+          ],
+          "takes": [
+            {
+              "id": "take-1",
+              "framing": "medium",
+              "angle": "eye_level",
+              "relation": "over_shoulder",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Conversation: shot and reverse shot",
+              "author": "rules"
+            },
+            {
+              "id": "take-2",
+              "framing": "close_up",
+              "angle": "eye_level",
+              "relation": "single",
+              "movement": "push_in",
+              "subject": null,
+              "reason": "Alternative: closer, more intimate",
+              "author": "rules"
+            },
+            {
+              "id": "take-3",
+              "framing": "full",
+              "angle": "eye_level",
+              "relation": "two_shot",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Safety shot: both characters, useful to cut away",
+              "author": "rules"
+            }
+          ],
+          "chosen": "take-1"
+        },
+        {
+          "id": "shot-6",
+          "duration": 3.8,
+          "kind": "action",
+          "character": "tuercas",
+          "text": "TUERCAS se levanta poco a poco y mira al cielo.",
+          "emotion": "happy",
+          "moves": [
+            {
+              "character": "tuercas",
+              "clip": "walk",
+              "to": [
+                0.95,
+                -1.6
+              ]
+            }
+          ],
+          "takes": [
+            {
+              "id": "take-1",
+              "framing": "american",
+              "angle": "eye_level",
+              "relation": "single",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Shows the gesture and the expression",
+              "author": "rules"
+            },
+            {
+              "id": "take-2",
+              "framing": "medium",
+              "angle": "low",
+              "relation": "single",
+              "movement": "handheld",
+              "subject": null,
+              "reason": "Alternative: closer, with more energy",
+              "author": "rules"
+            },
+            {
+              "id": "take-3",
+              "framing": "wide",
+              "angle": "eye_level",
+              "relation": "two_shot",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Safety shot: the whole action",
+              "author": "rules"
+            },
+            {
+              "id": "take-4",
+              "framing": "american",
+              "angle": "low",
+              "relation": "single",
+              "movement": "push_in",
+              "subject": "tuercas",
+              "reason": "Contrapicado: el robot recupera la energía y se ve grande y triunfal al levantarse",
+              "author": "ai"
+            }
+          ],
+          "chosen": "take-4"
+        },
+        {
+          "id": "shot-7",
+          "duration": 2.7,
+          "kind": "dialogue",
+          "character": "tuercas",
+          "text": "¡Funciono! ¿Tú eres... mi amigo?",
+          "emotion": "happy",
+          "moves": [],
+          "takes": [
+            {
+              "id": "take-1",
+              "framing": "medium",
+              "angle": "eye_level",
+              "relation": "over_shoulder",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Conversation: shot and reverse shot",
+              "author": "rules"
+            },
+            {
+              "id": "take-2",
+              "framing": "close_up",
+              "angle": "eye_level",
+              "relation": "single",
+              "movement": "push_in",
+              "subject": null,
+              "reason": "Alternative: closer, more intimate",
+              "author": "rules"
+            },
+            {
+              "id": "take-3",
+              "framing": "full",
+              "angle": "eye_level",
+              "relation": "two_shot",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Safety shot: both characters, useful to cut away",
+              "author": "rules"
+            }
+          ],
+          "chosen": "take-1"
+        },
+        {
+          "id": "shot-8",
+          "duration": 1.9,
+          "kind": "dialogue",
+          "character": "michi",
+          "text": "¡Amigos para siempre!",
+          "emotion": "happy",
+          "moves": [],
+          "takes": [
+            {
+              "id": "take-1",
+              "framing": "medium",
+              "angle": "eye_level",
+              "relation": "over_shoulder",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Conversation: shot and reverse shot",
+              "author": "rules"
+            },
+            {
+              "id": "take-2",
+              "framing": "close_up",
+              "angle": "eye_level",
+              "relation": "single",
+              "movement": "push_in",
+              "subject": null,
+              "reason": "Alternative: closer, more intimate",
+              "author": "rules"
+            },
+            {
+              "id": "take-3",
+              "framing": "full",
+              "angle": "eye_level",
+              "relation": "two_shot",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Safety shot: both characters, useful to cut away",
+              "author": "rules"
+            }
+          ],
+          "chosen": "take-1"
+        },
+        {
+          "id": "shot-9",
+          "duration": 4.1,
+          "kind": "action",
+          "character": "michi",
+          "text": "MICHI y TUERCAS bailan juntos bajo la última luz del sol.",
+          "emotion": "happy",
+          "moves": [
+            {
+              "character": "michi",
+              "clip": "dance",
+              "to": null
+            },
+            {
+              "character": "tuercas",
+              "clip": "dance",
+              "to": null
+            }
+          ],
+          "takes": [
+            {
+              "id": "take-1",
+              "framing": "extreme_wide",
+              "angle": "high",
+              "relation": "two_shot",
+              "movement": "crane",
+              "subject": null,
+              "reason": "Closes the scene by leaving the characters",
+              "author": "rules"
+            },
+            {
+              "id": "take-2",
+              "framing": "medium",
+              "angle": "low",
+              "relation": "single",
+              "movement": "handheld",
+              "subject": null,
+              "reason": "Alternative: closer, with more energy",
+              "author": "rules"
+            },
+            {
+              "id": "take-3",
+              "framing": "wide",
+              "angle": "eye_level",
+              "relation": "two_shot",
+              "movement": "fixed",
+              "subject": null,
+              "reason": "Safety shot: the whole action",
+              "author": "rules"
+            }
+          ],
+          "chosen": "take-1"
+        }
+      ]
+    }
+  ],
+  "audio": []
+}
